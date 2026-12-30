@@ -1,0 +1,13 @@
+{"topic":"llm-gateway","hook_style":"failure",
+"title":"Every test passed. Then my LLM fallback broke.",
+"description":"My gateway switched providers perfectly in mock tests, then Gemini rejected conversations that held another provider's tool calls. Test fallback with a real mid-conversation tool call.",
+"tags":["llm gateway","gemini api","groq","llm fallback","tool calling","ai engineering","python"],
+"scenes":[
+{"say":"Every test passed. Then it broke, live!","mood":"broken","visual":{"type":"title","text":"All tests passed. Then this.","sub":"my LLM fallback broke live"}},
+{"say":"The plan was simple. One AI provider goes down, another takes over.","mood":"cool","visual":{"type":"flow","steps":["Your app","My gateway","Provider A dies","Gemini takes over"],"active":2}},
+{"say":"In my mock tests? Flawless.","mood":"happy","visual":{"type":"chat","messages":[{"from":"user","text":"Fallback working?"},{"from":"agent","text":"All green, boss!"}]}},
+{"say":"But live, Gemini rejected the whole conversation!","mood":"shocked","visual":{"type":"versus","left_title":"Live API","left":["Reads the history","Rejects the request"],"right_title":"Mock","right":["Accepts anything","Always green"]}},
+{"say":"Why? The history had tool calls from the other provider. My mock never checked.","mood":"thinking","visual":{"type":"code","file":"history.json","lines":["\"role\": \"assistant\",","\"tool_calls\": [{","  \"id\": \"from_provider_a\"","}]"],"highlight":2}},
+{"say":"So kill the provider in the middle of a real tool call.","mood":"angry","visual":{"type":"flow","steps":["Start on provider A","Make a tool call","Kill provider A","Check the reply"],"active":2}},
+{"say":"If you only test with mocks...","mood":"talking","visual":{"type":"title","text":"Break it on purpose","sub":"before your users do"}}
+]}

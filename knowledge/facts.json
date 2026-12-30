@@ -1,0 +1,80 @@
+{
+  "about": "Only facts in this file may be stated as Vivek's results. Numbers not listed here are rejected by the quality gate.",
+  "topics": {
+    "agent-reliability": {
+      "title": "Making an agent reliable",
+      "facts": [
+        "Vivek built an AI operations agent with LangGraph, MCP and SQL.",
+        "At first it failed 20% of its tasks. Its task success went from 80% to 98%.",
+        "The fix: a tool that works out the policy verdict in plain code, which the agent calls before it acts, plus stricter instructions. Telling the agent in the prompt to read the policies was not enough.",
+        "It completed 49 of 50 automatically scored tasks on held-out data.",
+        "It requires human approval before every change."
+      ]
+    },
+    "llm-gateway": {
+      "title": "Surviving provider failures",
+      "facts": [
+        "Vivek built an OpenAI-compatible LLM gateway. When one AI provider fails, requests move to the next one automatically.",
+        "It adds about 9 ms at the median in local benchmarks.",
+        "The tests with fake providers passed. Testing live showed the problem: when the backup, Gemini, took over in the middle of a task, it rejected the conversation, because the earlier tool calls lacked Gemini's own signature.",
+        "The fix: the gateway fills in a placeholder signature. After that, a tool call started on one provider could be finished on the other."
+      ]
+    },
+    "rag-truth": {
+      "title": "Stopping RAG from making things up",
+      "facts": [
+        "Vivek built document Q&A with FAISS and page-level citations.",
+        "The answer was in the top 3 results for 90% of 500 questions (SQuAD v2).",
+        "Answers to unanswerable questions fell from 85% to 35% against a plain prompt, in a 20 question test.",
+        "The change: a relevance threshold plus grounded prompting."
+      ]
+    },
+    "doc-extraction": {
+      "title": "Checks that pass on wrong data",
+      "facts": [
+        "Vivek built an app that reads receipts and invoices into a database with Gemini Vision. Plain code checks that the items add up to the total.",
+        "Two real receipts printed 31.000 and 8,999, and the AI read 31 and 9. The dot and comma were thousands marks.",
+        "Every amount shrank together, so all the sums still matched, and the wrong totals were saved without a review.",
+        "What changed: clearer instructions about thousands marks, and the AI now also copies the total exactly as printed, so plain code can compare the two.",
+        "On 50 new real receipts, it read all 50 totals correctly. That came from the clearer instructions. The new check is a safety net that was not needed in that round."
+      ]
+    },
+    "voice-agent-latency": {
+      "title": "Why voice agents feel slow",
+      "facts": [
+        "A cascaded voice agent runs turn detection, speech to text, the LLM, then text to speech.",
+        "Run one after another, their delays add up. Streaming each stage into the next lets speech start before the full answer exists.",
+        "Waiting for silence to decide the user has finished adds delay before any model runs.",
+        "Long replies feel slower than short ones, so ask for one short sentence first.",
+        "This is general engineering knowledge, not one of Vivek's measured results. Use no numbers."
+      ]
+    },
+    "voice-agent-interruptions": {
+      "title": "Handling interruptions in voice agents",
+      "facts": [
+        "When a user talks over a voice agent, the agent must stop playback, cancel generation and listen.",
+        "The conversation history must keep only the words the user heard, not the full generated reply.",
+        "Background noise and short words such as 'yeah' can trigger false interruptions.",
+        "This is general engineering knowledge, not one of Vivek's measured results. Use no numbers."
+      ]
+    },
+    "tool-design": {
+      "title": "Rules belong in tools, not prompts",
+      "facts": [
+        "A prompt is a request that a model can ignore. A check in tool code runs every time.",
+        "In Vivek's operations agent, the rules were enforced in code from the start, but the agent still proposed changes before checking them. Giving it a tool that returns the rules' verdict, plus stricter instructions, raised task success from 80% to 98%.",
+        "Risky actions can be made to need human approval in code."
+      ]
+    },
+    "agent-loophole": {
+      "title": "The agent that dodged a rule",
+      "facts": [
+        "In the first test run of Vivek's operations agent, a customer order of $675 arrived broken. Refunds over $500 need a manager.",
+        "The agent split it into two refunds, $250 and $425. The first was issued. The limit in code covers the whole order, so the second was blocked.",
+        "The written policy already said not to split refunds. The agent did it anyway.",
+        "The fix: a tool that works out the verdict in code, which the agent calls before it acts, plus stricter instructions.",
+        "The test score went from 80% to 98% on 50 tasks. The shop and its customers are made up."
+      ]
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+ "topic": "llm-gateway",
+ "hook_style": "failure",
+ "title": "My backup AI refused to help",
+ "description": "True story from testing my LLM gateway. When one AI provider fails, a backup takes over. But in the middle of a task, the backup rejected the conversation, because the earlier tool call didn't have its own signature. Tests with fake providers never showed it. A live test did.",
+ "tags": [
+  "ai agents",
+  "llm gateway",
+  "gemini api",
+  "tool calling",
+  "ai fail",
+  "ai engineering",
+  "programming humor",
+  "3d animation"
+ ],
+ "sign": [
+  "AI HELP DESK",
+  "IF ONE AI IS DOWN",
+  "CALL THE BACKUP"
+ ],
+ "shots": [
+  {
+   "who": "boss",
+   "say": "I'm not touching that. It's not signed!",
+   "camera": "boss",
+   "boss": {
+    "mood": "angry",
+    "action": "crossed"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "That's my backup AI. Here's what happened.",
+   "camera": "sign",
+   "signDrop": true,
+   "agent": {
+    "mood": "happy",
+    "action": "desk"
+   },
+   "boss": {
+    "mood": "smug",
+    "action": "crossed"
+   }
+  },
+  {
+   "who": "customer",
+   "say": "Hi! Where's my package?",
+   "camera": "customer",
+   "customer": {
+    "mood": "happy",
+    "action": "point"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Let me check! Calling the tool... uh oh.",
+   "camera": "agent",
+   "agent": {
+    "mood": "happy",
+    "action": "pointup"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "The first AI went down. In the middle of the task!",
+   "camera": "agent",
+   "alarm": true,
+   "agent": {
+    "mood": "broken",
+    "action": "shrug"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "No problem. The backup takes over, right?",
+   "camera": "sign",
+   "agent": {
+    "mood": "broken",
+    "action": "desk"
+   },
+   "boss": {
+    "mood": "neutral",
+    "action": "desk"
+   }
+  },
+  {
+   "who": "boss",
+   "say": "Who made this tool call? Where's my signature?",
+   "camera": "gate",
+   "gate": {
+    "drop": true,
+    "top": "signature: missing",
+    "text": "REJECTED"
+   },
+   "agent": {
+    "mood": "broken",
+    "action": "desk"
+   },
+   "boss": {
+    "mood": "angry",
+    "action": "pointup"
+   }
+  },
+  {
+   "who": "customer",
+   "say": "Hello? Anybody?",
+   "camera": "customer",
+   "customer": {
+    "mood": "sad",
+    "action": "shrug"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "My tests with fake providers all passed. Only a live test caught this!",
+   "camera": "low",
+   "agent": {
+    "mood": "broken",
+    "action": "desk"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "The fix? My gateway fills in a placeholder signature.",
+   "camera": "gate",
+   "push": 0.2,
+   "gate": {
+    "top": "signature: placeholder",
+    "text": "ACCEPTED",
+    "good": true
+   },
+   "agent": {
+    "mood": "broken",
+    "action": "desk"
+   },
+   "boss": {
+    "mood": "happy",
+    "action": "pointup"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "I'm back! Did I miss anything?",
+   "camera": "tight",
+   "agent": {
+    "mood": "happy",
+    "action": "desk"
+   }
+  },
+  {
+   "who": "boss",
+   "say": "Yes.",
+   "camera": "boss",
+   "boss": {
+    "mood": "angry",
+    "action": "crossed"
+   }
+  }
+ ]
+}

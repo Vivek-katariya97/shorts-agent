@@ -1,0 +1,13 @@
+{"topic":"doc-extraction","hook_style":"question",
+"title":"How can a wrong receipt pass every check?",
+"description":"Receipts misread at the wrong scale still added up, because every number was wrong by the same factor. Clearer instructions fixed it, and code now compares the total with the printed text.",
+"tags":["document extraction","gemini vision","ai agents","data validation","llm evaluation","python","ocr"],
+"scenes":[
+{"say":"This receipt is wrong. And it passed every check!","mood":"shocked","visual":{"type":"title","text":"Wrong data. Checks passed?!","sub":"how is that possible"}},
+{"say":"My AI reads receipts, then checks the items add up to the total.","mood":"talking","visual":{"type":"flow","steps":["Receipt photo","AI reads it","Sum check","Database"],"active":2}},
+{"say":"Smart, right? Nope.","mood":"cool","visual":{"type":"chat","messages":[{"from":"user","text":"Do the items add up?"},{"from":"agent","text":"Yes! Perfect match."}]}},
+{"say":"Some were read at the wrong scale. Every number was off by the same factor, so the sum still matched!","mood":"broken","visual":{"type":"versus","left_title":"What AI read","left":["Every price scaled","Total scaled too"],"right_title":"The sum check","right":["Items equal total","Looks fine!"]}},
+{"say":"My check was grading the AI with its own answers.","mood":"thinking","visual":{"type":"title","text":"AI graded its own homework","sub":"so it always passed"}},
+{"say":"The fix? Clearer instructions, plus a check against the printed text.","mood":"happy","visual":{"type":"code","file":"check.py","lines":["# AI against itself","assert sum(items) == total","","# AI against the paper","assert str(total) in printed"],"highlight":4}},
+{"say":"All 50 totals right, on receipts it had never seen. So what is your check really checking?","mood":"happy","visual":{"type":"stat","from":0,"to":50,"suffix":"/50","label":"totals read correctly"}}
+]}

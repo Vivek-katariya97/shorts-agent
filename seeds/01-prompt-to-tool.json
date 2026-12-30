@@ -1,0 +1,13 @@
+{"topic":"agent-reliability","hook_style":"failure",
+"title":"My AI agent failed 20% of its tasks. Here's the fix.",
+"description":"I gave my agent a tool that checks the policy in code before it acts, plus stricter instructions, and task success went from 80% to 98%.",
+"tags":["ai agents","langgraph","mcp","llm engineering","agent reliability","tool calling","python"],
+"scenes":[
+{"say":"My AI agent failed 20% of its tasks!","mood":"broken","visual":{"type":"title","text":"My AI agent failed 20%","sub":"here's what fixed it"}},
+{"say":"The prompt told it to read the rules first.","mood":"thinking","visual":{"type":"flow","steps":["User request","Rules in prompt","LLM decides","Database"],"active":1}},
+{"say":"But a prompt is just a request. The model can ignore it!","mood":"shocked","visual":{"type":"chat","messages":[{"from":"user","text":"Never break the refund policy."},{"from":"agent","text":"Refund sent! You're welcome."}]}},
+{"say":"So I gave it a tool that checks the rules, before it acts.","mood":"talking","visual":{"type":"versus","left_title":"Prompt","left":["Model can skip it","Hard to test"],"right_title":"Tool","right":["Runs every time","Easy to test"]}},
+{"say":"Now it's plain code. You can't sweet talk an if statement.","mood":"cool","visual":{"type":"code","file":"tools.py","lines":["def refund(order, amount):","  if amount > order.limit:","    return \"BLOCKED\"","  return ask_human(order)"],"highlight":1}},
+{"say":"Task success? 80% to 98%!","mood":"happy","visual":{"type":"stat","from":80,"to":98,"suffix":"%","label":"tasks done right"}},
+{"say":"Check rules in code, not only in prompts. I learned that when...","mood":"happy","visual":{"type":"title","text":"Check rules in code","sub":"not only in prompts"}}
+]}

@@ -1,0 +1,9 @@
+.env
+secrets/
+data/
+models/
+.venv/
+__pycache__/
+.pytest_cache/
+stage/node_modules
+skits/*.mp4

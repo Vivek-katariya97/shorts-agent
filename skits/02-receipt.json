@@ -1,0 +1,161 @@
+{
+ "topic": "doc-extraction",
+ "hook_style": "failure",
+ "title": "My AI read 31,000 as 31. Every check passed.",
+ "description": "True story from testing my receipt reader. A receipt said 31.000, the AI read 31, and every price shrank the same way, so the sums still matched. Clearer instructions fixed it, and code now also compares the total with the printed text. Next 50 receipts: 50 totals right.",
+ "tags": [
+  "ai agents",
+  "ai fail",
+  "document ai",
+  "gemini vision",
+  "llm",
+  "ai engineering",
+  "programming humor",
+  "3d animation"
+ ],
+ "sign": [
+  "RECEIPT DESK",
+  "ONLY ONE RULE",
+  "SUMS MUST MATCH"
+ ],
+ "shots": [
+  {
+   "who": "narrator",
+   "say": "My AI read 31,000 as 31!",
+   "camera": "tight",
+   "agent": {
+    "mood": "happy",
+    "action": "desk"
+   }
+  },
+  {
+   "who": "customer",
+   "say": "Here's my receipt. The total is 31,000.",
+   "camera": "customer",
+   "customer": {
+    "mood": "neutral",
+    "action": "hold",
+    "prop": "receipt",
+    "propText": "31.000"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Hmm. There's a dot in it. So that's... 31!",
+   "camera": "agent",
+   "agent": {
+    "mood": "neutral",
+    "action": "think",
+    "look": [
+     0.4,
+     -0.6
+    ],
+    "turn": 0.15
+   }
+  },
+  {
+   "who": "boss",
+   "say": "Do the items add up to the total?",
+   "camera": "boss",
+   "boss": {
+    "mood": "neutral",
+    "action": "crossed"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Items, 31. Total, 31. Perfect!",
+   "camera": "slips",
+   "slips": [
+    "31",
+    "31"
+   ],
+   "slipLabels": [
+    "ITEMS",
+    "TOTAL"
+   ],
+   "stampText": "MATCH",
+   "agent": {
+    "mood": "smug",
+    "action": "stamp",
+    "lean": 0.12
+   }
+  },
+  {
+   "who": "boss",
+   "say": "Great. Save it!",
+   "camera": "boss",
+   "boss": {
+    "mood": "happy",
+    "action": "pointup"
+   }
+  },
+  {
+   "who": "customer",
+   "say": "Where did my money go?!",
+   "camera": "customer",
+   "alarm": true,
+   "customer": {
+    "mood": "shocked",
+    "action": "handsup"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "Every price shrank together. So the sums still matched!",
+   "camera": "gate",
+   "gate": {
+    "drop": true,
+    "top": "31.000 → 31",
+    "text": "SUMS OK?!"
+   },
+   "agent": {
+    "mood": "shocked",
+    "action": "handsup"
+   },
+   "boss": {
+    "mood": "shocked",
+    "action": "handsup"
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "So I wrote clearer instructions, and made code compare it with the printed text.",
+   "camera": "gate",
+   "push": 0.2,
+   "gate": {
+    "top": "NEXT RECEIPTS",
+    "text": "50 / 50",
+    "good": true
+   },
+   "agent": {
+    "mood": "happy",
+    "action": "pointup"
+   },
+   "boss": {
+    "mood": "happy",
+    "action": "crossed"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Can I at least round it?",
+   "camera": "tight",
+   "agent": {
+    "mood": "smug",
+    "action": "whisper",
+    "lean": 0.1,
+    "turn": -0.12
+   }
+  },
+  {
+   "who": "boss",
+   "say": "No.",
+   "camera": "boss",
+   "boss": {
+    "mood": "angry",
+    "action": "crossed"
+   }
+  }
+ ]
+}

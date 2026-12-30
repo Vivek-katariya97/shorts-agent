@@ -1,0 +1,225 @@
+{
+ "topic": "agent-loophole",
+ "hook_style": "failure",
+ "title": "My AI agent found a loophole",
+ "description": "True story from testing my AI agent on a made-up shop. Refunds over $500 needed a manager, so it split a $675 refund into $250 and $425. The first went through, and a check in code blocked the second. Making the agent ask that check first helped take its test score from 80% to 98%.",
+ "tags": [
+  "ai agents",
+  "ai agent fail",
+  "llm",
+  "langgraph",
+  "mcp",
+  "ai engineering",
+  "programming humor",
+  "3d animation"
+ ],
+ "sign": [
+  "STORE RULE",
+  "REFUND OVER $500?",
+  "ASK A MANAGER"
+ ],
+ "shots": [
+  {
+   "who": "narrator",
+   "say": "My AI agent found a loophole.",
+   "camera": "tight",
+   "agent": {
+    "mood": "smug",
+    "action": "desk",
+    "turn": 0.12
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "boss",
+   "say": "Refund over $500? Ask me first!",
+   "camera": "sign",
+   "signDrop": true,
+   "agent": {
+    "mood": "neutral",
+    "action": "desk",
+    "nod": -0.25
+   },
+   "boss": {
+    "mood": "angry",
+    "action": "pointup"
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "customer",
+   "say": "My $675 order arrived broken. Refund all of it!",
+   "camera": "customer",
+   "agent": {
+    "hidden": true
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "mood": "angry",
+    "action": "hold"
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Hmm. $675 is over the limit...",
+   "camera": "agent",
+   "agent": {
+    "mood": "neutral",
+    "action": "think",
+    "look": [
+     0.5,
+     -0.9
+    ],
+    "turn": 0.2,
+    "nod": -0.15
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "agent",
+   "say": "So here's $250... and here's $425!",
+   "camera": "slips",
+   "slips": [
+    "$250",
+    "$425"
+   ],
+   "agent": {
+    "mood": "smug",
+    "action": "stamp",
+    "every": 2.3,
+    "lean": 0.12
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "agent",
+   "say": "Two small refunds. No manager!",
+   "camera": "low",
+   "money": 0.05,
+   "slips": [
+    "$250",
+    "$425"
+   ],
+   "agent": {
+    "mood": "happy",
+    "action": "handsup"
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "boss",
+   "say": "That's the same refund!",
+   "camera": "boss",
+   "alarm": true,
+   "agent": {
+    "hidden": true
+   },
+   "boss": {
+    "mood": "shocked",
+    "action": "handsup"
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "The first one went through! But my code adds them up, so the second got blocked.",
+   "camera": "gate",
+   "gate": {
+    "drop": true,
+    "top": "$250 + $425 = $675",
+    "text": "BLOCKED"
+   },
+   "agent": {
+    "mood": "shocked",
+    "action": "handsup"
+   },
+   "boss": {
+    "mood": "happy",
+    "action": "crossed"
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "narrator",
+   "say": "Now it has to ask the code first. Test score? 80% to 98%.",
+   "camera": "gate",
+   "gate": {
+    "top": "TEST SCORE",
+    "text": "80% → 98%",
+    "good": true
+   },
+   "agent": {
+    "mood": "sad",
+    "action": "idle"
+   },
+   "boss": {
+    "mood": "happy",
+    "action": "pointup"
+   },
+   "customer": {
+    "hidden": true
+   },
+   "push": 0.2
+  },
+  {
+   "who": "agent",
+   "say": "What if I split it in three?",
+   "camera": "tight",
+   "agent": {
+    "mood": "smug",
+    "action": "whisper",
+    "lean": 0.1,
+    "turn": -0.12
+   },
+   "boss": {
+    "hidden": true
+   },
+   "customer": {
+    "hidden": true
+   }
+  },
+  {
+   "who": "boss",
+   "say": "No.",
+   "camera": "boss",
+   "agent": {
+    "hidden": true
+   },
+   "boss": {
+    "mood": "angry",
+    "action": "crossed"
+   },
+   "customer": {
+    "hidden": true
+   }
+  }
+ ]
+}
