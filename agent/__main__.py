@@ -1,45 +1,8 @@
 import argparse
+import contextlib
 import sys
-import time
-from datetime import datetime
 
-from . import config, db
-
-
-def autopilot() -> None:
-    """Make and publish at each time in PUBLISH_TIMES, and measure every hour. Keep the window open."""
-    from . import graph, publish, review
-    if not config.AUTO_PUBLISH:
-        sys.exit("Set AUTO_PUBLISH=true in .env first. Autopilot publishes without asking you.")
-    if not db.get_setting("channel_id"):
-        sys.exit('Run ".venv\\Scripts\\python -m agent auth" first.')
-    if not review.trusted():
-        sys.exit('The reviewer must pass its trial first. Run ".venv\\Scripts\\python -m agent trial".')
-    print(f"Autopilot is on. Publishing at {', '.join(config.PUBLISH_TIMES)}. Press Ctrl+C to stop.")
-    last_measure = 0.0
-    while True:
-        now = datetime.now()
-        for slot in config.PUBLISH_TIMES:
-            due = datetime.strptime(slot, "%H:%M").replace(year=now.year, month=now.month, day=now.day)
-            key = f"slot {due:%Y-%m-%d %H:%M}"
-            if 0 <= (now - due).total_seconds() < 3600 and not db.get_setting(key):
-                db.set_setting(key, "done")  # marked first, so a crash cannot publish twice
-                if publish.published_today() < config.MAX_PER_DAY:
-                    try:
-                        # Only videos that the agent made and passed. Starter videos always wait for a person.
-                        ready = db.query("SELECT id FROM videos v WHERE status='ready' AND source='agent' AND 1=(SELECT passed "
-                                         "FROM reviews WHERE video_id=v.id ORDER BY id DESC LIMIT 1) ORDER BY id LIMIT 1")
-                        print(publish.publish(ready[0]["id"]) if ready else graph.run().get("outcome"))
-                    except Exception as e:
-                        print(f"  this slot failed: {e}")
-                        db.step("autopilot slot failed", detail=str(e)[:300])
-        if time.time() - last_measure > 3600:
-            last_measure = time.time()
-            try:
-                print(f"{now:%H:%M} measured {publish.measure()} videos")
-            except Exception as e:
-                print(f"  could not measure: {e}")
-        time.sleep(30)
+from . import audience, config, db, locks
 
 
 def auth() -> None:
@@ -53,6 +16,26 @@ def auth() -> None:
         sys.exit("Not saved. Run auth again and pick the other channel.")
     db.set_setting("channel_id", c["id"])
     print("Saved.")
+
+
+def signin() -> None:
+    """The same for the app, which then shows the channel and asks. Uploads stay blocked until the person says yes."""
+    import json
+
+    from . import youtube
+    token, old = config.SECRETS / "token.json", config.SECRETS / "token.old.json"
+    if token.exists():
+        token.replace(old)
+    try:
+        c = youtube.my_channel(youtube.owner())
+    except BaseException:
+        token.unlink(missing_ok=True)
+        if old.exists():
+            old.replace(token)
+        raise
+    old.unlink(missing_ok=True)
+    db.set_setting("channel to confirm", json.dumps({"id": c["id"], "title": c["snippet"]["title"]}))
+    print(f"Signed in to {c['snippet']['title']}")
 
 
 def check() -> None:
@@ -94,7 +77,7 @@ def main() -> None:
     for name, text in (("check", "test your keys and the voice"), ("auth", "sign in to your YouTube channel"),
                        ("research", "find channels and learn from them"), ("starters", "render the starter videos"),
                        ("skits", "render the 3D skits"),
-                       ("run", "make one video from start to finish"), ("autopilot", "publish on schedule by itself"),
+                       ("run", "make one video from start to finish"), ("signin", "sign in to YouTube for the app"),
                        ("trends", "show the trending topics that are ready, and look for new ones"),
                        ("playbook", "rebuild the playbook from saved research, without new searches"),
                        ("measure", "record current views"), ("report", "write the submission documents"),
@@ -110,11 +93,31 @@ def main() -> None:
     new = s.add_parser("title", help="change a title before publishing")
     new.add_argument("id", type=int)
     new.add_argument("text")
+    s.add_parser("batch", help="make several videos that wait for your approval").add_argument("count", type=int)
+    auto = s.add_parser("autopilot", help="publish on schedule by itself")
+    auto.add_argument("--approved", action="store_true", help="only videos that you approved")
     a = p.parse_args()
+    kind = locks.KIND.get(a.cmd)
+    if kind:
+        locks.refuse_older()
+    # publish and autopilot take their own lock
+    with contextlib.nullcontext() if kind is None or a.cmd in ("publish", "autopilot") else locks.hold(kind, WORDS.get(a.cmd, a.cmd)):
+        # The schedule runs for days, so it looks up the audience again for each video.
+        with contextlib.nullcontext() if a.cmd == "autopilot" else audience.keep():
+            dispatch(a)
+
+
+WORDS = {"run": "making a video", "batch": "making videos", "research": "researching channels", "trial": "testing the reviewer",
+         "review": "watching a finished video", "auth": "signing in to YouTube", "signin": "signing in to YouTube"}
+
+
+def dispatch(a: argparse.Namespace) -> None:
     if a.cmd == "check":
         check()
     elif a.cmd == "auth":
         auth()
+    elif a.cmd == "signin":
+        signin()
     elif a.cmd == "research":
         from . import learn, llm, research, youtube
         again = "Everything found so far is saved. Run the same command again to continue."
@@ -145,9 +148,14 @@ def main() -> None:
                 (graph.make_seed if a.cmd == "starters" else graph.make_skit)(f)
     elif a.cmd == "run":
         from . import graph
+        db.step("start videos", "human", detail="1 video")
         print(graph.run().get("outcome"))
+    elif a.cmd == "batch":
+        from . import batch
+        batch.run(a.count)
     elif a.cmd == "autopilot":
-        autopilot()
+        from . import schedule
+        schedule.run("approved" if a.approved else "full")
     elif a.cmd == "publish":
         from . import publish
         publish.publish(a.id, "human")

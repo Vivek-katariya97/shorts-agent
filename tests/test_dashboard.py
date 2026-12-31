@@ -5,7 +5,7 @@ from streamlit.testing.v1 import AppTest
 from agent import config, db
 from dashboard_ui import data
 
-PAGES = ["Replay", "Automation", "Decisions", "Results", "Research", "Log"]
+PAGES = ["Studio", "Replay", "Automation", "Decisions", "Results", "Research", "Log", "Setup"]
 
 
 def seed() -> None:
@@ -34,6 +34,16 @@ def test_every_page_opens(name, filled):
     assert not open_page(name).exception
 
 
+def test_best_draft_is_not_counted_as_sent_back():
+    db.insert("videos", topic="llm-gateway", title="New", source="agent", status="ready", decision={}, critique={}, script={})
+    db.step("choose topic and hook", detail="llm-gateway/howto")
+    db.step("check quality", detail="Too long")
+    db.step("check quality", detail="best of 2 drafts")
+    db.step("make video", "agent", 1)
+    page = str([getattr(x, "body", "") or getattr(x, "value", "") for x in open_page("Decisions").main])
+    assert "checked 2 drafts and sent 1 back" in page and "used the best one" in page and "<li>best of" not in page
+
+
 def test_split_matches_the_automation_rate():
     seed()
     d = data.split()
@@ -45,14 +55,14 @@ def test_steps_before_a_video_exists_join_its_run():
     seed()
     done, open_run = data.runs()
     assert done["video"]["id"] == 1 and open_run["video"] is None and len(open_run["steps"]) == 3
-    assert data.state()["next"] == "write"
+    assert data.logged_state()["next"] == "write"
     db.insert("videos", created_at=db.now(), topic="llm-gateway", title="New", status="rendering")
     db.step("write script")
     db.step("check quality", detail="passed")
-    assert data.runs()[-1]["video"]["id"] == 2 and data.state()["next"] == "make"
+    assert data.runs()[-1]["video"]["id"] == 2 and data.logged_state()["next"] == "make"
     db.step("make video", "agent", 2, 700, "30s")
     db.update("videos", 2, status="ready")
-    assert len(data.runs()) == 2 and len(data.runs()[-1]["steps"]) == 6 and data.state()["next"] is None
+    assert len(data.runs()) == 2 and len(data.runs()[-1]["steps"]) == 6 and data.logged_state()["next"] is None
 
 
 def test_view_checks_in_a_row_are_one_event():

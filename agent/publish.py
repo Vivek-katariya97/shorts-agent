@@ -1,7 +1,7 @@
 import json
 import time
 
-from . import config, create, db, predict, review, strategy, youtube
+from . import config, create, db, locks, predict, review, schedule, strategy, youtube
 
 FOOTER = "\n\nMade with an AI agent I built."
 
@@ -31,6 +31,12 @@ def retitle(video_id: int, title: str) -> None:
 
 
 def publish(video_id: int, actor: str = "agent") -> str:
+    """actor: "human" publishes now, "approved" was approved earlier, "agent" needs the agent's own review."""
+    with locks.hold("upload", f"publishing video {video_id}", wait=600):
+        return _publish(video_id, actor)
+
+
+def _publish(video_id: int, actor: str) -> str:
     rows = db.query("SELECT * FROM videos WHERE id=?", video_id)
     if not rows:
         raise RuntimeError(f"There is no video {video_id}.")
@@ -41,7 +47,9 @@ def publish(video_id: int, actor: str = "agent") -> str:
         raise RuntimeError(f"Video {video_id} is '{v['status']}', not ready to publish.")
     if published_today() >= config.MAX_PER_DAY:
         raise RuntimeError(f"Daily maximum of {config.MAX_PER_DAY} reached.")
-    if actor != "human":
+    if actor == "approved" and not db.query("SELECT 1 FROM approvals WHERE video_id=?", video_id):
+        raise RuntimeError(f"Video {video_id} is no longer approved.")
+    if actor == "agent":
         checked = review.latest(video_id)
         if not checked or not checked["passed"]:
             raise RuntimeError(f"Video {video_id} has not passed the agent's review, so it was not published.")
@@ -55,7 +63,7 @@ def publish(video_id: int, actor: str = "agent") -> str:
     db.update("videos", video_id, youtube_id=r["id"], privacy=r["privacy"], published_at=db.now(),
               status="published" if r["privacy"] == "public" else "uploaded")
     if actor == "human":
-        db.step("approve video", "human", video_id)
+        schedule.log_approval(video_id)
     db.step("publish video", "agent", video_id, time.time() - started, r["privacy"])
     url = f"https://youtube.com/shorts/{r['id']}"
     print(f"  uploaded: {url} ({r['privacy']})")

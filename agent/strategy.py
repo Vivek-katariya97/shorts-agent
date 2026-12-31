@@ -2,7 +2,7 @@
 import json
 import math
 
-from . import config, db
+from . import audience, config, db
 
 FACTS = json.loads((config.ROOT / "knowledge" / "facts.json").read_text(encoding="utf-8"))
 
@@ -45,17 +45,21 @@ def score(arm: str, key: str, rows: list[dict]) -> tuple[float, int]:
     return mean + math.sqrt(math.log(len(rows) + 2) / (len(mine) + 1)), len(mine)
 
 
-def choose() -> dict:
+def choose(avoid: list[str] = ()) -> dict:
+    """avoid: topics that this batch already used."""
     from . import predict
-    rows, past = results(), predict.history()
-    made = db.query("SELECT topic, hook_style, status FROM videos ORDER BY id DESC")
+    who = audience.current()
+    rows, past = [r for r in results() if r["audience"] == who["id"]], predict.history()
+    made = db.query("SELECT topic, hook_style, status FROM videos WHERE audience=? ORDER BY id DESC", who["id"])
     pick, table = {}, {}
     arms_of_topic = list(FACTS["topics"])
-    if config.TOPICS == "trends":
+    if config.TOPICS == "trends" or who["id"] != 1:  # knowledge/facts.json is about building AI agents
         from . import trends
-        done = {m["topic"] for m in made if m["status"] not in ("failed", "rejected")}
-        first = [k for k, t in FACTS["topics"].items() if t.get("first") and k not in done]
-        arms_of_topic = [first[0] if first else trends.next_topic()]
+        done = {m["topic"] for m in made if m["status"] not in ("failed", "rejected")} | set(avoid)
+        first = [k for k, t in FACTS["topics"].items() if t.get("first") and k not in done and who["id"] == 1]
+        arms_of_topic = [first[0] if first else trends.next_topic()]  # never one that already has a video
+    else:
+        arms_of_topic = [t for t in arms_of_topic if t not in avoid] or arms_of_topic
     for key, arms in (("topic", arms_of_topic), ("hook_style", list(config.HOOK_STYLES))):
         used = [m[key] for m in made]
         scored = []

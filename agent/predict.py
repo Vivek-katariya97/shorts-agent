@@ -8,7 +8,7 @@ import math
 import statistics
 from datetime import datetime, timezone
 
-from . import db, llm, strategy
+from . import audience, db, llm, strategy
 
 HOURS = 24
 
@@ -34,9 +34,9 @@ def miss(actual: float, predicted: float) -> float:
 
 
 def history() -> list[dict]:
-    """Published videos whose first 24 hours are known, oldest first."""
+    """Published videos for this audience whose first 24 hours are known, oldest first."""
     rows = db.query("SELECT v.id, v.title, v.topic, v.hook_style, p.mid, p.low, p.high, p.actual, p.baseline FROM videos v "
-                    "LEFT JOIN predictions p ON p.video_id=v.id WHERE v.published_at IS NOT NULL ORDER BY v.published_at")
+                    "LEFT JOIN predictions p ON p.video_id=v.id WHERE v.published_at IS NOT NULL AND v.audience=? ORDER BY v.published_at", audience.current()["id"])
     out = []
     for r in rows:
         actual = r["actual"] if r["actual"] is not None else views_at(r["id"])
@@ -61,7 +61,8 @@ def before_publishing(video_id: int) -> dict | None:
     if db.query("SELECT video_id FROM predictions WHERE video_id=?", video_id):
         return None
     v = db.query("SELECT * FROM videos WHERE id=?", video_id)[0]
-    script, past = json.loads(v["script"]), history()
+    with audience.keep(v["audience"]):
+        script, past = json.loads(v["script"]), history()
     schema = {"type": "object", "required": ["low", "expected", "high", "why", "biggest_doubt"], "properties": {
         "low": {"type": "integer"}, "expected": {"type": "integer"}, "high": {"type": "integer"},
         "why": {"type": "string"}, "biggest_doubt": {"type": "string"}}}

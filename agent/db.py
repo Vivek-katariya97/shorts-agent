@@ -1,5 +1,6 @@
 """SQLite storage. Every report is generated from these tables, never typed by hand."""
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -7,15 +8,15 @@ from . import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
-  channel_id TEXT PRIMARY KEY, title TEXT, url TEXT, created_at TEXT, first_upload_at TEXT,
+  audience INTEGER NOT NULL DEFAULT 1, channel_id TEXT, title TEXT, url TEXT, created_at TEXT, first_upload_at TEXT,
   subscribers INTEGER, video_count INTEGER, total_views INTEGER, first3 TEXT,
   first3_median INTEGER, first3_min INTEGER, like_rate REAL, relevance INTEGER, reason TEXT,
-  qualified INTEGER, note TEXT, researched_at TEXT);
-CREATE TABLE IF NOT EXISTS insights(id INTEGER PRIMARY KEY, created_at TEXT, stats TEXT, playbook TEXT);
+  qualified INTEGER, note TEXT, researched_at TEXT, PRIMARY KEY(audience, channel_id));
+CREATE TABLE IF NOT EXISTS insights(id INTEGER PRIMARY KEY, created_at TEXT, stats TEXT, playbook TEXT, audience INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS videos(
   id INTEGER PRIMARY KEY, created_at TEXT, source TEXT, topic TEXT, hook_style TEXT, title TEXT,
   script TEXT, critique TEXT, decision TEXT, path TEXT, duration REAL, status TEXT,
-  youtube_id TEXT, published_at TEXT, privacy TEXT);
+  youtube_id TEXT, published_at TEXT, privacy TEXT, audience INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS metrics(
   id INTEGER PRIMARY KEY, video_id INTEGER, taken_at TEXT, views INTEGER, likes INTEGER, comments INTEGER);
 CREATE TABLE IF NOT EXISTS steps(
@@ -24,12 +25,14 @@ CREATE TABLE IF NOT EXISTS llm_calls(
   id INTEGER PRIMARY KEY, at TEXT, purpose TEXT, model TEXT, tokens_in INTEGER, tokens_out INTEGER,
   seconds REAL, ok INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS topics(
-  key TEXT PRIMARY KEY, name TEXT, title TEXT, facts TEXT, source TEXT, heat TEXT, why TEXT, score INTEGER, found_at TEXT);
+  key TEXT PRIMARY KEY, name TEXT, title TEXT, facts TEXT, source TEXT, heat TEXT, why TEXT, score INTEGER, found_at TEXT, audience INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS audiences(id INTEGER PRIMARY KEY, name TEXT, created_at TEXT, profile TEXT);
 CREATE TABLE IF NOT EXISTS reviews(
   id INTEGER PRIMARY KEY, video_id INTEGER, at TEXT, passed INTEGER, problems TEXT, seen TEXT);
 CREATE TABLE IF NOT EXISTS predictions(
   video_id INTEGER PRIMARY KEY, at TEXT, low INTEGER, mid INTEGER, high INTEGER, why TEXT, doubt TEXT, factor REAL,
   baseline INTEGER, actual INTEGER, judged_at TEXT);
+CREATE TABLE IF NOT EXISTS approvals(video_id INTEGER PRIMARY KEY, at TEXT, failed INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, value TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -43,11 +46,38 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def add_audience(con: sqlite3.Connection) -> None:
+    """Older databases have no audience. Everything in them belongs to the first one. All of it happens, or nothing."""
+    con.isolation_level = None
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        for name in ("insights", "videos", "topics", "accounts"):
+            if "audience" in [c["name"] for c in con.execute(f"PRAGMA table_info({name})")]:
+                continue  # another process was faster
+            if name != "accounts":
+                con.execute(f"ALTER TABLE {name} ADD COLUMN audience INTEGER NOT NULL DEFAULT 1")
+                continue
+            # A channel may now be listed once for each audience, and SQLite cannot change a key in place.
+            old = ",".join(c["name"] for c in con.execute("PRAGMA table_info(accounts)"))
+            con.execute("ALTER TABLE accounts RENAME TO accounts_old")
+            con.execute(re.search(r"CREATE TABLE IF NOT EXISTS accounts\(.*?\);", SCHEMA, re.S)[0])
+            con.execute(f"INSERT INTO accounts({old}) SELECT {old} FROM accounts_old")
+            con.execute("DROP TABLE accounts_old")
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.isolation_level = ""
+
+
 def connect() -> sqlite3.Connection:
     config.DATA.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(config.DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    if "audience" not in [c["name"] for c in con.execute("PRAGMA table_info(accounts)")]:
+        add_audience(con)
     return con
 
 

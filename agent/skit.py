@@ -30,7 +30,7 @@ ROLE = {"type": "object", "required": ["mood", "action"], "properties": {
     "mood": {"type": "string", "enum": list(MOODS)}, "action": {"type": "string", "enum": list(ACTIONS)},
     "prop": {"type": "string", "enum": ["parcel", "receipt"]}, "propText": STR}}
 SCHEMA = {"type": "object", "required": ["title", "description", "tags", "sign", "shots"], "properties": {
-    "title": STR, "description": STR, "tags": {"type": "array", "items": STR}, "sign": {"type": "array", "items": STR},
+    "title": STR, "description": STR, "takeaway": STR, "tags": {"type": "array", "items": STR}, "sign": {"type": "array", "items": STR},
     "shots": {"type": "array", "items": {"type": "object", "required": ["who", "say", "camera", *CAST], "properties": {
         "who": {"type": "string", "enum": list(VOICES)}, "say": STR, "camera": {"type": "string", "enum": list(CAMERAS)},
         **{c: ROLE for c in CAST}, "signDrop": BOOL, "alarm": BOOL, "money": BOOL,
@@ -85,7 +85,16 @@ def tidy(skit: dict, kind: str = "story") -> dict:
             last[c] = r["mood"]
         if n == 0 and kind != "story" and not any(s.get(k) for k in ("alarm", "money", "gate", "signDrop", "slips")):
             s["alarm"] = True
+    if kind == "trend" and skit.get("takeaway") and skit["shots"]:
+        want = words(skit["takeaway"])
+        line = max((s["say"] for s in skit["shots"]), key=lambda x: len(want & words(x)))
+        if len(want & words(line)) >= .6 * len(want):
+            skit["takeaway"] = line  # the model often repeats the line in slightly other words
     return skit
+
+
+def words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
 
 
 def visible_numbers(skit: dict) -> str:
@@ -114,7 +123,21 @@ def topical(skit: dict, about: dict) -> list[str]:
         claim = re.search(r"\b(I|we)( have|'ve)? (tested|tried|built|used|made|found|discovered|switched)\b|\bmy (test|agent|project|app|code)s?\b|\btrue story\b", text, re.I)
         if claim:
             out.append(f"Do not claim own experience with this topic. Found: '{claim.group(0)}'.")
+        out += own_angle(skit, about)
     return out
+
+
+def own_angle(skit: dict, about: dict) -> list[str]:
+    """A trend video must add advice of its own, not only retell the source."""
+    from .trends import OWN, squash
+    take = skit.get("takeaway") or ""
+    said = " ".join(s["say"] for s in skit["shots"][1:])
+    if len(take.split()) < 5 or squash(take) not in squash(said):
+        return ["takeaway must be our own advice, word for word as one of the spoken lines after shot 1, in 5 to 17 words."]
+    mine = words(take)
+    if any(len(mine & words(f)) >= .8 * len(mine) for f in about["facts"] if not f.startswith(OWN)):
+        return ["The takeaway only repeats a fact from the source. Say our own advice in it: when to use this, when not to, or what to check first."]
+    return []
 
 
 def problems(skit: dict, topic: str) -> list[str]:
@@ -178,7 +201,7 @@ PLOTS = {
     "story": """- Tell one story: a shocking first line, a rule or a goal, the agent doing something silly, the moment it goes wrong, the
   real fix, then a last joke between agent and boss that leads back to the first line.
 - Show the mistake being made. Do not explain it in a lecture. The narrator speaks in at most 4 shots.
-- A developer must learn one exact, correct fix.""",
+- {viewer} must learn one exact, correct fix.""",
     "howto": """- Shot 1 shows the finished result or the biggest promise about {name}, in at most 7 words, with something striking on
   screen: money, alarm, signDrop, slips or a gate. No greeting and no introduction.
 - Shot 2 gives the reason to keep watching. Then show the real steps in order, one step for each shot, naming the exact
@@ -187,8 +210,11 @@ PLOTS = {
 - The title and the first 2 shots contain the words {name}. A viewer must be able to repeat the steps.""",
     "trend": """- Shot 1 says the most surprising true thing about {name}, in at most 7 words, with something striking on screen: money,
   alarm, signDrop, slips or a gate. No greeting and no introduction.
-- Shot 2 says why a developer should care today. Then the robots act out the old way going wrong and what {name}
-  changes. Name 1 exact thing the viewer can try. If the facts give a limit, say it.
+- Shot 2 says why {viewer} should care today. Then the robots act out the old way going wrong and what {name}
+  changes for this viewer. Name 1 exact thing the viewer can try. If the facts give a limit, say it.
+- Do not retell the source from start to end. Use 2 or 3 of its facts, and build the story toward our own advice from the
+  last fact. One line in the second half says that advice in 5 to 17 words. Copy that line into takeaway, word for word.
+  Say it as advice, never as something the makers claim.
 - The narrator speaks in at most 6 shots and never claims to have tested, built or used {name}. If the makers say
   something about their own work, say that they say it. End with a joke that leads back to the first line.
 - The title and the first 2 shots contain {name}, spelled exactly like that.""",
@@ -196,13 +222,13 @@ PLOTS = {
 
 
 def write(plan: dict, issues: list[str] | None = None, previous: dict | None = None) -> dict:
-    from . import create, learn, llm, strategy
-    topic = strategy.topic(plan["topic"])
+    from . import audience, create, learn, llm, strategy
+    topic, who = strategy.topic(plan["topic"]), audience.current()
     example = json.loads((config.ROOT / "skits" / "01-loophole.json").read_text(encoding="utf-8"))
     for k in ("topic", "hook_style"):
         example.pop(k)
     seconds = (learn.latest() or {}).get("target_seconds", 30)
-    prompt = f"""Write a funny {seconds} second 3D robot scene for YouTube Shorts. The viewers build AI agents.
+    prompt = f"""Write a funny {seconds} second 3D robot scene for YouTube Shorts. The viewers are {who["viewers"]}.
 
 Topic: {topic['title']}
 Facts. Results and numbers may come only from here:
@@ -217,7 +243,7 @@ Earlier videos and predictions:
 {GUIDE}
 
 Rules:
-{PLOTS[topic["kind"]].format(name=topic.get("name"))}
+{PLOTS[topic["kind"]].format(name=topic.get("name"), viewer=who["viewer"])}
 - Spoken lines are short and natural, about {round(seconds * 2.4)} words in total over 9 to 12 shots. Write numbers as digits.
 - The dialogue is acted, but every result must match the facts. The description may say "True story" only if the facts
   describe something that happened to Vivek.

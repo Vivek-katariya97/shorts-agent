@@ -60,3 +60,6 @@ video { border-radius: 18px; }
 @media (max-width: 1000px) { .goals { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px) { [data-testid="stMainBlockContainer"] { padding: 2.6rem .8rem 3rem; } .top img { width: 72px; height: 72px; } .top h1 { font-size: 30px; } .top p { border-radius: 16px; } [class*="st-key-glass"] { padding: 18px; } .steps { gap: 9px 12px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+[data-testid="stMain"] .stLinkButton a, [data-testid="stMain"] .stButton button, [data-testid="stMain"] .stFormSubmitButton button { border-radius: 99px; min-height: 44px; }
+[class*="st-key-ask_"] { background: rgba(255,255,255,.75); border-radius: 18px; padding: 16px 18px; }
+[class*="st-key-row_"] { border-top: 1px solid rgba(20,33,43,.18); padding-top: 12px; }

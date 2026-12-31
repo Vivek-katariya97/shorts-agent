@@ -7,12 +7,14 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from . import config, create, db, publish, render, review, skit, strategy
+from . import audience, config, create, db, publish, render, review, skit, strategy
 
 MAX_REMAKES = 1  # a video is drawn again at most once after its review
 
 
 class State(TypedDict, total=False):
+    wait: bool        # True: a person decides, even when AUTO_PUBLISH is on
+    avoid: list[str]
     plan: dict
     script: dict
     critique: dict
@@ -51,7 +53,7 @@ def measure_node(state: State) -> dict:
 
 @timed("choose topic and hook")
 def choose_node(state: State) -> dict:
-    plan = strategy.choose()
+    plan = strategy.choose(state.get("avoid") or [])
     print(f"  {plan['topic']} / {plan['hook_style']}")
     return {"plan": plan, "drafts": 0, "remakes": 0, "problems": [], "source": "agent", "detail": f"{plan['topic']}/{plan['hook_style']}"}
 
@@ -100,7 +102,7 @@ def after_check(state: State) -> str:
 def save(state: State, status: str) -> int:
     return db.insert("videos", created_at=db.now(), source=state["source"], topic=state["plan"]["topic"],
                      hook_style=state["plan"]["hook_style"], title=state["script"]["title"], script=state["script"],
-                     critique=state.get("critique") or {}, decision=state["plan"], status=status)
+                     critique=state.get("critique") or {}, decision=state["plan"], status=status, audience=audience.current()["id"])
 
 
 @timed("reject drafts")
@@ -152,8 +154,8 @@ def publish_node(state: State) -> dict:
     vid = state["video_id"]
     if state["reviewed"] != "passed":
         print(f"  the review was {state['reviewed']}, so this video will not be published automatically")
-    if not config.AUTO_PUBLISH or state["reviewed"] != "passed" or not review.trusted():
-        print(f'  waiting for you. Watch it, then run: .venv\\Scripts\\python -m agent publish {vid}')
+    if state.get("wait") or not config.AUTO_PUBLISH or state["reviewed"] != "passed" or not review.trusted():
+        print(f'  waiting for you. Watch video {vid} in the app and approve it, or run: .venv\\Scripts\\python -m agent publish {vid}')
         return {"outcome": "waiting for approval"}
     return {"outcome": publish.publish(vid)}
 
@@ -175,8 +177,10 @@ def build():
     return g.compile()
 
 
-def run() -> dict:
-    return build().invoke({}, {"recursion_limit": 60})
+def run(wait: bool = False, avoid: list[str] = ()) -> dict:
+    with audience.keep():
+        audience.require_research()
+        return build().invoke({"wait": wait, "avoid": list(avoid)}, {"recursion_limit": 60})
 
 
 def revoice(video_id: int, recording: Path) -> None:

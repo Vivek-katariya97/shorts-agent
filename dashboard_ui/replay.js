@@ -158,7 +158,7 @@ class Replay {
     const share = far / (this.data.stages.length - 1);
     this.trail.style.transition = instant || this.calm ? "none" : "stroke-dashoffset .6s";
     this.trail.style.strokeDashoffset = this.length * (1 - share);
-    this.redo.classList.toggle("show", !e.ok);
+    this.redo.classList.toggle("show", !e.ok && e.stage === "check");
     this.person.classList.toggle("show", e.human);
     this.person.setAttribute("transform", `translate(${this.x[e.stage]} ${this.y[e.stage] + 4})`);
     for (const f in this.bot.faces) this.bot.faces[f].classList.toggle("show", f === (!e.ok ? "oops" : e.human || waiting ? "work" : "happy"));

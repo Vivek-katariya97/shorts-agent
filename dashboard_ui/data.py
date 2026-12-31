@@ -2,7 +2,7 @@
 import json
 from datetime import datetime, timezone
 
-from agent import config, db
+from agent import config, db, locks, schedule
 
 STAGES = [("research", "Research"), ("learn", "Learn"), ("choose", "Choose"), ("write", "Write"), ("check", "Check"),
           ("make", "Make"), ("review", "Review"), ("publish", "Publish"), ("measure", "Measure")]
@@ -14,6 +14,9 @@ GOAL = 90
 # step: (stage, what it says when the agent did it, what it says when a person did it)
 STEPS = {
     "research accounts": ("research", "Researched new channels", "Researched new channels by hand"),
+    "start videos": ("choose", "Started new videos", "A person asked for new videos"),
+    "change audience": ("research", "Changed the audience", "A person changed the audience"),
+    "turn on schedule": ("publish", "Turned on the schedule", "A person turned on the schedule"),
     "learn patterns": ("learn", "Learned what works for them", "Wrote the playbook by hand"),
     "choose topic and hook": ("choose", "Chose a topic and an opening", "Chose the topic"),
     "write script": ("write", "Wrote a script", "A person wrote the script"),
@@ -24,6 +27,7 @@ STEPS = {
     "predict views": ("publish", "Predicted the views before publishing", "A person predicted the views"),
     "change title": ("review", "Changed the title", "A person changed the title"),
     "record voice": ("review", "Recorded the voice", "A person recorded the voice"),
+    "reject video": ("review", "Rejected the video", "A person rejected the video"),
     "approve video": ("review", "Approved the video", "A person approved the video"),
     "publish video": ("publish", "Published on YouTube", "A person published the video"),
     "autopilot slot failed": ("publish", "Missed a publishing time", "Missed a publishing time"),
@@ -63,9 +67,11 @@ def took(seconds: float | None) -> str:
 def signature() -> tuple:
     """Changes whenever the agent logs something, so the page knows when to refresh."""
     r = db.query("SELECT (SELECT MAX(id) FROM steps) s, (SELECT MAX(id) FROM metrics) m, (SELECT MAX(id) FROM insights) i, "
-                 "(SELECT COUNT(*) FROM accounts WHERE qualified=1) a, "
+                 "(SELECT COUNT(*) FROM accounts WHERE qualified=1) a, (SELECT value FROM settings WHERE key='audience') who, "
                  "(SELECT group_concat(id || status || title) FROM videos) v")[0]
-    return tuple(r.values())
+    waiting = db.query("SELECT COUNT(*) n, SUM(failed) f FROM approvals")[0]
+    jobs = [(s["on"], s["lost"], s["stopping"], s.get("what"), s.get("ended")) for s in map(locks.status, locks.NAMES)]
+    return (*r.values(), *waiting.values(), *jobs)
 
 
 def runs() -> list[dict]:
@@ -95,8 +101,7 @@ def runs() -> list[dict]:
                 r["video"] = v
                 out[v["id"]] = r
                 break
-    done = sorted(out.values(), key=lambda r: r["steps"][0]["id"])
-    return done + [r for r in unfinished if not r["video"]]
+    return sorted([*out.values(), *(r for r in unfinished if not r["video"])], key=lambda r: r["steps"][0]["id"])
 
 
 def name(run: dict) -> str:
@@ -143,11 +148,37 @@ def events(steps: list[dict]) -> list[dict]:
     return out
 
 
+def when(t: datetime) -> str:
+    """Today, 6:30 PM"""
+    days = (t.date() - datetime.now().date()).days
+    day = {0: "Today", 1: "Tomorrow"}.get(days, f"{t.day} {t:%b}")
+    return f"{day}, {t.hour % 12 or 12}:{t:%M %p}"
+
+
 def state() -> dict:
-    """What the agent did last and what comes next. The log cannot prove that a process is alive, so this never says so."""
+    """The log says what came last. The locks say what runs now."""
+    s = logged_state()
+    make, upload, auto = (locks.status(n) for n in locks.NAMES)
+    if make["on"] or upload["on"]:
+        what = (upload if upload["on"] else make).get("what") or "working"
+        step = s["text"].split(". ")[0] + "." if s["next"] and make["on"] and not upload["on"] else ""
+        return {"mood": "work", "text": f"Now {what}. {step}".strip(), "next": s["next"]}
+    if auto["on"]:
+        line, soon = schedule.queue(), schedule.upcoming(1)
+        if line and soon:
+            return {**s, "mood": "happy", "text": f"The schedule is on. Next: video {line[0]['id']}. {when(soon[0])}."}
+        if auto.get("mode") == "approved":
+            return {**s, "text": "The schedule is on, but no approved video is waiting."}
+        return {**s, "mood": "happy", "text": "The schedule is on and publishes without asking."}
+    if s["next"]:  # nothing runs, so there is no next step
+        return {**s, "mood": "wait", "next": None, "text": "The newest video was not finished. " + s["text"].split(". ", 1)[1]}
+    return s
+
+
+def logged_state() -> dict:
     counted = db.query("SELECT * FROM steps ORDER BY id DESC LIMIT 1")
     if not counted:
-        return {"mood": "wait", "text": "Nothing is logged yet. Start with the research command in SETUP.md.", "next": None}
+        return {"mood": "wait", "text": "Nothing is logged yet. Open Setup to begin.", "next": None}
     last_at = max(r["at"] for r in counted + db.query("SELECT at FROM llm_calls ORDER BY id DESC LIMIT 1"))
     quiet = (datetime.now(timezone.utc) - datetime.fromisoformat(last_at)).total_seconds()
     every = runs()
@@ -170,6 +201,13 @@ def state() -> dict:
         return {"mood": "wait", "text": f"{ready} finished video{'s are' if ready > 1 else ' is'} waiting to be published. "
                                         f"Last activity {ago(last_at)}.", "next": None}
     return {"mood": "happy", "text": f"Everything it started is finished. Last activity {ago(last_at)}.", "next": None}
+
+
+def minutes_per_video() -> int | None:
+    """The usual time for one video, from the log of the last five that the agent made."""
+    done = [sum(s["seconds"] or 0 for s in r["steps"] if s["step"] not in ("publish video", "measure views")) / 60
+            for r in runs() if r["video"] and r["video"]["source"] == "agent" and any(s["step"] == "make video" for s in r["steps"])]
+    return max(1, round(sum(done[-5:]) / len(done[-5:]))) if done else None
 
 
 def split() -> dict:

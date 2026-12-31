@@ -3,7 +3,7 @@ import difflib
 import json
 import re
 
-from . import config, db, learn, llm, strategy
+from . import audience, config, db, learn, llm, strategy
 
 TYPES = ("title", "stat", "bars", "flow", "versus", "code", "chat")
 MOODS = ("happy", "thinking", "shocked", "broken", "angry", "cool", "talking")
@@ -108,9 +108,9 @@ def too_similar(title: str) -> list[str]:
 
 
 def write(plan: dict, problems: list[str] | None = None, previous: dict | None = None) -> dict:
-    topic = strategy.topic(plan["topic"])
+    topic, who = strategy.topic(plan["topic"]), audience.current()
     playbook = learn.latest() or {}
-    prompt = f"""Write one YouTube Short for developers who build AI agents.
+    prompt = f"""Write one YouTube Short for {who["viewers"]}.
 
 Topic: {topic['title']}
 Facts you may use, and nothing beyond them for results or numbers:
@@ -125,7 +125,7 @@ Rules:
 - First person, as Vivek. Talk like a developer telling a friend: contractions, short bursts, some surprise. No greeting.
 - Tell it as a story: something breaks, a wrong guess or a reveal, then the fix. Vary the robot's mood.
 - The first sentence is 12 words or fewer and creates a question that the ending answers.
-- One idea only. Name the exact fix, so a developer can use it today.
+- One idea only. Name the exact fix, so {who["viewer"]} can use it today.
 - The last line should lead naturally back into the first line, so the Short loops. Do not beg for subscribes.
 - Write numbers as digits, such as 98%.
 - The first visual must be readable in one second. Use at least 4 different visual types.
@@ -142,17 +142,17 @@ SCORES = ("hook", "clarity", "usefulness", "accuracy", "originality")
 
 
 def critique(script: dict, plan: dict) -> dict:
-    keys = SCORES
+    keys, who = SCORES, audience.current()
     schema = {"type": "object", "required": [*keys, "problems"], "properties": {
         **{k: {"type": "integer"} for k in keys}, "problems": LIST}}
     facts = strategy.topic(plan["topic"])["facts"]
-    prompt = ("You are a senior engineer who swipes past most Shorts. Score this script 1 to 10 on hook, clarity, "
+    prompt = (f"You are {who['critic']} who swipes past most Shorts. Score this script 1 to 10 on hook, clarity, "
               "usefulness, accuracy and originality. 7 means you would watch to the end. Accuracy is below 5 if "
               "anything claims a result beyond the facts or the code is wrong. List concrete problems to fix.\n\n"
               + ("This is an acted comedy scene. The robots may say silly, wrong things as jokes. Judge accuracy on the "
                  "narrator's lines, the real problem and the fix. The joke must be easy to follow without sound.\n\n"
                  if "shots" in script else "")
-              + ("The topic is trending, so also ask: does the first line make a developer stop, and do they leave with "
+              + (f"The topic is trending, so also ask: does the first line make {who['viewer']} stop, and do they leave with "
                  "something they can use today?\n\n" if strategy.topic(plan["topic"])["kind"] != "story" else "") +
               f"Facts: {json.dumps(facts)}\n\nScript: {json.dumps(script)}")
     r = llm.ask_json("critique", prompt, schema, 0.2)

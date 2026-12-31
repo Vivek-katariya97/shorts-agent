@@ -93,7 +93,11 @@ def owner():
     if not creds or not creds.valid:
         if not secret.exists():
             raise RuntimeError("Put the OAuth file you downloaded at secrets/client_secret.json")
-        creds = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES).run_local_server(port=0)
+        print("  waiting for the Google sign-in in your browser, for up to 5 minutes", flush=True)
+        try:
+            creds = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES).run_local_server(port=0, timeout_seconds=300)
+        except Exception as e:  # the library raises different errors when nobody answers
+            raise RuntimeError(f"The Google sign-in was not finished ({type(e).__name__}). Try again.") from None
     config.SECRETS.mkdir(exist_ok=True)
     token.write_text(creds.to_json(), encoding="utf-8")
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
@@ -127,7 +131,10 @@ def upload(path: str, title: str, description: str, tags: list[str]) -> dict:
     response = None
     while response is None:
         _, response = request.next_chunk(num_retries=5)
-    seen = yt.videos().list(part="status", id=response["id"]).execute().get("items", [])
+    try:
+        seen = yt.videos().list(part="status", id=response["id"]).execute().get("items", [])
+    except Exception:  # the video is up. Failing here would upload it a second time later.
+        seen = []
     status = (seen[0] if seen else response)["status"]
     return {"id": response["id"], "privacy": status["privacyStatus"]}
 

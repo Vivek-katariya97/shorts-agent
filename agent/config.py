@@ -1,11 +1,13 @@
 """Settings come from .env; everything else has a working default."""
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+ENV = ROOT / ".env"
+load_dotenv(ENV)
 
 DATA = Path(os.getenv("AGENT_DATA", ROOT / "data"))
 VIDEOS = DATA / "videos"
@@ -52,8 +54,8 @@ SPARE_ACCOUNTS = 3  # found on top of the target, in case one turns out to be un
 HOOK_STYLES = {
     "howto": "Open with the finished result or a clear promise, then show the exact steps.",
     "failure": "Open with something that broke or went wrong, stated flatly.",
-    "question": "Open with one specific question a developer has asked themselves.",
-    "contrarian": "Open by disagreeing with common advice about building agents.",
+    "question": "Open with one specific question the viewer has asked themselves.",
+    "contrarian": "Open by disagreeing with common advice about this subject.",
     "result": "Open with the measured result, then explain how it happened.",
 }
 SEARCH_QUERIES = [
@@ -62,3 +64,19 @@ SEARCH_QUERIES = [
     "rag explained", "llm engineering", "n8n ai agent", "openai agents sdk",
     "ai coding agent", "prompt engineering developers", "vibe coding", "ai engineer shorts",
 ]
+
+
+def save(key: str, value: str) -> None:
+    """Change one line of .env and keep the rest."""
+    if key not in ("GEMINI_API_KEY", "YOUTUBE_API_KEY", "AUTO_PUBLISH") or not re.fullmatch(r"[\w.:/+=-]+", value, re.ASCII):
+        raise ValueError("That does not look right. Copy only the key, without spaces.")
+    if not ENV.exists():
+        example = ROOT / ".env.example"
+        ENV.write_text(example.read_text(encoding="utf-8") if example.exists() else "", encoding="utf-8")
+    lines, new = ENV.read_text(encoding="utf-8-sig").splitlines(), f"{key}={value}"
+    at = [i for i, line in enumerate(lines) if re.match(rf"\s*(export\s+)?{key}\s*=", line)]
+    for i in at:
+        lines[i] = new
+    ENV.write_text("\n".join(lines + ([] if at else [new])) + "\n", encoding="utf-8")
+    os.environ[key] = value
+    globals()[key] = value == "true" if key == "AUTO_PUBLISH" else value

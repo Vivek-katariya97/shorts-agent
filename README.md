@@ -62,13 +62,11 @@ flowchart LR
 
 ## Quick start
 
-You need free keys for Gemini and the YouTube Data API. [SETUP.md](SETUP.md) explains every step for Windows.
+Double-click **Shorts Agent.bat** on Windows. It installs what it needs, opens the app and guides you through the two free keys
+and the YouTube sign-in. [SETUP.md](SETUP.md) explains every step.
 
-```bash
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env
-```
+In the app you make several videos with one click, review them together, and let the agent publish the approved ones one at a
+time. Everything also works from the command line:
 
 | Command | What it does |
 |---|---|
@@ -82,10 +80,12 @@ copy .env.example .env
 | `python -m agent review 1` | Lets the agent watch video 1 and list problems |
 | `python -m agent trial` | Tests the reviewer with videos broken on purpose |
 | `python -m agent publish 1` | Uploads video 1 after you have watched it |
-| `python -m agent autopilot` | Publishes on a schedule and records views every hour |
+| `python -m agent batch 5` | Makes 5 videos on different topics that wait for approval |
+| `python -m agent autopilot --approved` | Publishes approved videos on a schedule and records views every hour |
+| `python -m agent autopilot` | The same without approval, for videos that passed the review |
 | `python -m agent report` | Writes the research, results and cost reports |
 
-Run these with the Python in `.venv`, for example `.venv\Scripts\python -m agent check`. The dashboard starts with `.venv\Scripts\streamlit run dashboard.py`.
+Run these with the Python in `.venv`, for example `.venv\Scripts\python -m agent check`.
 
 ## Tests
 
@@ -104,15 +104,17 @@ Outside services are faked, so the tests need no keys. The rules, storage, state
 ├── seeds/          # scripts for the older 2D style
 ├── knowledge/      # facts that scripts may use
 ├── docs/           # study of what works on Shorts
-├── dashboard_ui/   # dashboard styles and data
+├── dashboard_ui/   # pages, styles and data of the app
 ├── tests/
-└── dashboard.py    # Streamlit dashboard
+├── dashboard.py    # the app (Streamlit)
+└── Shorts Agent.bat
 ```
 
-To use it for another niche, change `knowledge/facts.json` and `SEARCH_QUERIES` in `agent/config.py`. To change the 3D set, edit `stage/stage.js`, then run `npm i three esbuild` and `npx esbuild stage.js --bundle --minify --format=iife --outfile=stage.bundle.js` in `stage`.
+To use it for another audience, open the **Audience** page. Each audience has its own research, playbook, topics and results. To change the 3D set, edit `stage/stage.js`, then run `npm i three esbuild` and `npx esbuild stage.js --bundle --minify --format=iife --outfile=stage.bundle.js` in `stage`.
 
 ## Limitations
 
+- Topics come from Hacker News and GitHub, so audiences outside technology may often get none.
 - Public view counts are the only feedback signal. Swipe-away rate has to be read in YouTube Studio.
 - A few videos cannot prove which topic is best, so early choices are mostly exploration.
 - "First three videos" means the three oldest public ones. The API does not show deleted videos or paid views.

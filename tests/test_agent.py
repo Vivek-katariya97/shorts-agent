@@ -330,7 +330,7 @@ def test_graph_revises_then_renders_and_waits(monkeypatch):
         return {"hook": 8, "clarity": 8, "usefulness": 8, "accuracy": 9, "originality": 7, "problems": []}
 
     monkeypatch.setattr(llm, "ask_json", ask)
-    monkeypatch.setattr(strategy, "choose", lambda: {"topic": "agent-reliability", "hook_style": "failure"})
+    monkeypatch.setattr(strategy, "choose", lambda *a: {"topic": "agent-reliability", "hook_style": "failure"})
     monkeypatch.setattr(render, "render", lambda s, p, n, r=None: 24.0)
     monkeypatch.setattr(render, "verify", lambda p, n: [])
     monkeypatch.setattr(config, "AUTO_PUBLISH", False)
@@ -542,7 +542,7 @@ def test_agent_writes_a_skit_and_fixes_it(monkeypatch):
 
     monkeypatch.setattr(llm, "ask_json", ask)
     monkeypatch.setattr(config, "FORMAT", "skit")
-    monkeypatch.setattr(strategy, "choose", lambda: {"topic": topic, "hook_style": "failure"})
+    monkeypatch.setattr(strategy, "choose", lambda *a: {"topic": topic, "hook_style": "failure"})
     monkeypatch.setattr(skit, "make", lambda s, p: 30.0)
     monkeypatch.setattr(render, "verify", lambda p, n: [])
     monkeypatch.setattr(config, "AUTO_PUBLISH", False)
@@ -592,11 +592,11 @@ def trend_world(monkeypatch, facts=None):
     def ask(purpose, prompt, schema, temperature=0.8):
         if purpose == "pick trends":
             return {"picks": [
-                {"id": 1, "name": "Broken page", "angle": "a", "why": "w", "score": 10},
-                {"id": 0, "name": "Other Tool", "angle": "a", "why": "w", "score": 9},
-                {"id": 77, "name": "ToolX", "angle": "a", "why": "w", "score": 9},
-                {"id": 0, "name": "ToolX", "angle": "Try a free coding agent", "why": "free and new", "score": 8}]}
-        return {"facts": facts}
+                {"id": 1, "name": "Broken page", "area": "coding tools", "angle": "a", "why": "w", "score": 10},
+                {"id": 0, "name": "Other Tool", "area": "coding tools", "angle": "a", "why": "w", "score": 9},
+                {"id": 77, "name": "ToolX", "area": "coding tools", "angle": "a", "why": "w", "score": 9},
+                {"id": 0, "name": "ToolX", "area": "coding tools", "angle": "Try a free coding agent", "why": "free and new", "score": 8}]}
+        return {"facts": facts, "advice": "Try it on a small side project first, and check every change it makes."}
     monkeypatch.setattr(llm, "ask_json", ask)
     return trends
 
@@ -606,7 +606,7 @@ def test_trend_facts_need_a_real_quote_and_the_same_numbers(monkeypatch):
     assert trends.find() == 1
     t = strategy.topic(trends.next_topic())
     assert t["name"] == "ToolX" and t["source"] == "https://toolx.dev/a" and t["kind"] == "trend"
-    assert len(t["facts"]) == 3 and "90" not in strategy.fact_text(t["key"]) and "prize" not in str(t["facts"])
+    assert len(t["facts"]) == 4 and "own advice" in t["facts"][-1] and "90" not in strategy.fact_text(t["key"]) and "prize" not in str(t["facts"])
 
 
 def test_topic_without_enough_facts_is_not_used(monkeypatch):
@@ -703,7 +703,7 @@ def test_best_correct_draft_is_used_when_the_critic_stays_unhappy(monkeypatch, a
             return copy.deepcopy(good)
         return {"hook": 5, "clarity": 7, "usefulness": 6, "accuracy": accuracy, "originality": 6, "problems": ["weak hook"]}
     monkeypatch.setattr(llm, "ask_json", ask)
-    monkeypatch.setattr(strategy, "choose", lambda: {"topic": topic, "hook_style": "failure"})
+    monkeypatch.setattr(strategy, "choose", lambda *a: {"topic": topic, "hook_style": "failure"})
     monkeypatch.setattr(skit, "make", lambda s, p: 30.0)
     monkeypatch.setattr(render, "verify", lambda p, n: [])
     monkeypatch.setattr(config, "AUTO_PUBLISH", False)
@@ -787,7 +787,7 @@ def test_review_decides_what_happens_next(monkeypatch, auto, trusted, reviews, o
     monkeypatch.setattr(llm, "ask_json", ask)
     monkeypatch.setattr(review, "video", look)
     monkeypatch.setattr(review, "trusted", lambda: trusted)
-    monkeypatch.setattr(strategy, "choose", lambda: {"topic": topic, "hook_style": "failure"})
+    monkeypatch.setattr(strategy, "choose", lambda *a: {"topic": topic, "hook_style": "failure"})
     monkeypatch.setattr(skit, "make", lambda s, p: 30.0)
     monkeypatch.setattr(render, "verify", lambda p, n: [])
     monkeypatch.setattr(create, "too_similar", lambda t: [])
@@ -798,10 +798,9 @@ def test_review_decides_what_happens_next(monkeypatch, auto, trusted, reviews, o
 
 
 def test_autopilot_never_sends_a_starter_video(monkeypatch):
-    from agent import __main__ as cli
+    from agent import schedule
     monkeypatch.setattr(config, "AUTO_PUBLISH", True)
     monkeypatch.setattr(config, "PUBLISH_TIMES", [datetime.now().strftime("%H:%M")])
-    db.set_setting("channel_id", "c")
     db.insert("videos", title="starter", source="starter", status="ready")
     db.insert("videos", title="unreviewed", source="agent", status="ready")
     ok = db.insert("videos", title="passed", source="agent", status="ready")
@@ -809,10 +808,7 @@ def test_autopilot_never_sends_a_starter_video(monkeypatch):
     db.insert("reviews", video_id=ok, at=db.now(), passed=1)
     sent = []
     monkeypatch.setattr(publish, "publish", lambda vid: sent.append(vid))
-    monkeypatch.setattr(publish, "measure", lambda: 0)
-    monkeypatch.setattr(cli.time, "sleep", lambda s: (_ for _ in ()).throw(KeyboardInterrupt))
-    with pytest.raises(KeyboardInterrupt):
-        cli.autopilot()
+    schedule.tick("full")
     assert sent == [ok]
 
 

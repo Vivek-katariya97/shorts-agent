@@ -9,12 +9,12 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from agent import db, learn, report, strategy
-from dashboard_ui import data
+from agent import audience, db, learn, report, strategy
+from dashboard_ui import control, data
 
 UI = Path(__file__).parent / "dashboard_ui"
 INK, AGENT = "#14212b", "#0e87a3"
-PAGES = ["Replay", "Automation", "Decisions", "Results", "Research", "Log"]
+PAGES = ["Studio", "Replay", "Automation", "Decisions", "Results", "Research", "Log", "Audience", "Setup"]
 
 st.set_page_config(page_title="Agent Debug Log", page_icon="🤖", layout="wide")
 
@@ -55,7 +55,8 @@ def header() -> None:
     now = data.signature()
     changed = st.session_state.get("seen", now) != now
     st.session_state["seen"] = now
-    if changed:
+    whole_page = st.session_state.pop("whole_page", False)
+    if changed and not whole_page:  # during a whole-page run the page is new anyway, and a rerun would lose the click
         st.rerun()
     s = data.state()
     st.html(f'<div class="top">{head(s["mood"])}<div><h1>Agent Debug Log</h1><p class="glass">{escape(s["text"])}</p></div></div>')
@@ -186,9 +187,11 @@ def quality(run: dict | None, critique: dict) -> None:
     if not checks and not critique:
         text("How did it check the script?", "This was a starter script, so the AI critic did not score it. Code still checked its rules before making the video.")
         return
-    back = sum(s["detail"] != "passed" for s in checks)
-    text("How did it check the script?", f"The agent checked {len(checks)} draft{'s' * (len(checks) != 1)} and sent {back} back to be fixed.")
-    fixes = [x for s in checks if s["detail"] != "passed" for x in s["detail"].split("; ")]
+    spare = any(s["detail"].startswith("best of") for s in checks)
+    sent = [s for s in checks if s["detail"] != "passed" and not s["detail"].startswith("best of")]
+    text("How did it check the script?", f"The agent checked {len(checks)} draft{'s' * (len(checks) != 1)} and sent {len(sent)} back to be fixed."
+         + (" No draft passed every check, so it used the best one." if spare else ""))
+    fixes = [x for s in sent for x in s["detail"].split("; ")]
     if fixes:
         st.html('<ul class="fix">' + "".join(f"<li>{escape(x)}</li>" for x in fixes) + "</ul>")
     if all(isinstance(critique.get(k), (int, float)) for k in names):
@@ -255,7 +258,9 @@ def results_page() -> None:
 
 
 def research_page() -> None:
-    rows = db.query("SELECT stats, playbook FROM insights ORDER BY id DESC LIMIT 1")
+    who = audience.chosen()
+    st.caption(f"Research for: {who['name']}. You can change this on the Audience page.")
+    rows = db.query("SELECT stats, playbook FROM insights WHERE audience=? ORDER BY id DESC LIMIT 1", who["id"])
     if rows:
         stats = [s for s in json.loads(rows[0]["stats"]) if s["median_views_with"] and s["median_views_without"]]
         table = pd.DataFrame([{"feature": s["feature"][0].upper() + s["feature"][1:], "With it": s["median_views_with"], "Without it": s["median_views_without"],
@@ -284,14 +289,14 @@ def research_page() -> None:
                     f'<div class="say"><b>{a}</b><span>{escape(b)}</span></div>' for a, b in rules))
             with st.expander("Show the numbers"):
                 st.dataframe(table, hide_index=True, column_config={"feature": "Feature", "videos": "Videos with it", "verdict": "Verdict"})
-    topics = db.query("SELECT name, heat, why, source, found_at FROM topics ORDER BY found_at DESC")
+    topics = db.query("SELECT name, heat, why, source, found_at FROM topics WHERE audience=? ORDER BY found_at DESC", who["id"])
     if topics:
         with st.container(key="glass_topics"):
             text("Trending topics it found")
             st.dataframe(pd.DataFrame(topics).assign(found_at=lambda d: local(d["found_at"])), hide_index=True, column_config={"name": "Topic", "heat": "Signal", "why": "Why it was picked",
                          "source": st.column_config.LinkColumn("Source"), "found_at": st.column_config.DatetimeColumn("Found", format="D MMM, h:mm a")})
     accounts = db.query("SELECT title, url, first_upload_at, subscribers, first3_median, like_rate, reason FROM accounts "
-                        "WHERE qualified=1 ORDER BY first3_median DESC")
+                        "WHERE qualified=1 AND audience=? ORDER BY first3_median DESC", who["id"])
     with st.container(key="glass_accounts"):
         text(f"The {len(accounts)} channels it learned from" if accounts else "No channels researched yet")
         if accounts:
@@ -318,8 +323,12 @@ def log_page() -> None:
             "seconds": st.column_config.NumberColumn("Seconds", format="%.0f"), "detail": "Detail"})
 
 
+st.session_state["whole_page"] = True
 header()
 goals(report.totals())
-page = st.segmented_control("Page", PAGES, default=PAGES[0], required=True, key="nav", label_visibility="collapsed")
-{"Replay": replay_page, "Automation": automation_page, "Decisions": decisions_page, "Results": results_page,
+if "nav" not in st.session_state:
+    st.session_state["nav"] = "Studio" if control.ready() else "Setup"
+page = st.segmented_control("Page", PAGES, required=True, key="nav", label_visibility="collapsed")
+control.messages()
+{"Studio": control.studio, "Setup": control.setup, "Audience": control.audience_page, "Replay": replay_page, "Automation": automation_page, "Decisions": decisions_page, "Results": results_page,
  "Research": research_page, "Log": log_page}[page]()

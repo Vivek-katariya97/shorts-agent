@@ -2,7 +2,7 @@
 import csv
 import json
 
-from . import config, db, learn, predict, strategy
+from . import audience, config, db, learn, predict, strategy
 
 
 def cell(x) -> str:
@@ -20,15 +20,16 @@ def totals() -> dict:
                      "COALESCE(SUM(1-ok),0) failed FROM llm_calls")[0]
     return {"published": len(rows), "views": sum(r["views"] for r in rows),
             "best": max((r["views"] for r in rows), default=0), "automation": db.automation_rate(),
-            "accounts": db.query("SELECT COUNT(*) n FROM accounts WHERE qualified=1")[0]["n"], "llm": calls}
+            "accounts": audience.researched(audience.current()["id"]), "llm": calls}
 
 
 def research_md() -> str:
-    accounts = db.query("SELECT * FROM accounts WHERE qualified=1 ORDER BY first3_median DESC")
-    out = ["# Research: recently launched channels", "",
+    who = audience.current()
+    accounts = db.query("SELECT * FROM accounts WHERE qualified=1 AND audience=? ORDER BY first3_median DESC", who["id"])
+    out = ["# Research: recently launched channels", "", f"**Target audience:** {who['name']}", "",
            f"{len(accounts)} accounts qualified. All numbers come from the YouTube Data API on the date shown.", "",
            "**Pass rule:** first three public videos have a median of at least 1,000 views and at least 200 each, the "
-           "first upload is at most 365 days old, and the channel is relevant to people who build AI agents.", "",
+           "first upload is at most 365 days old, and the channel is relevant to " + who["viewers"] + ".", "",
            "**Limits:** deleted or private early videos are invisible to the API, so \"first three\" means the three "
            "oldest public videos. The API does not say whether views were paid, so channels with doubtful numbers are "
            "listed further down and not counted.", ""]
@@ -38,7 +39,7 @@ def research_md() -> str:
         f"{a['like_rate']:.1%}", a["reason"], a["note"]] for a in accounts]))
     if accounts:
         out += ["", f"Researched: {max(a['researched_at'] for a in accounts)[:10]}"]
-    doubtful = db.query("SELECT * FROM accounts WHERE qualified=0 AND note LIKE 'doubtful: %' ORDER BY first3_median DESC")
+    doubtful = db.query("SELECT * FROM accounts WHERE qualified=0 AND note LIKE 'doubtful: %' AND audience=? ORDER BY first3_median DESC", who["id"])
     if doubtful:
         out += ["", "## Checked but not counted", "",
                 "These channels pass the view numbers, but their reach may not show how a new channel grows. They are "
@@ -46,7 +47,7 @@ def research_md() -> str:
                 table(["Channel", "First upload", "Subscribers", "Median", "Like rate", "Reason"], [[
                     f"[{cell(a['title'])}]({a['url']})", a["first_upload_at"][:10], f"{a['subscribers']:,}",
                     f"{a['first3_median']:,}", f"{a['like_rate']:.1%}", a["note"].removeprefix("doubtful: ")] for a in doubtful])]
-    rows = db.query("SELECT * FROM insights ORDER BY id DESC LIMIT 1")
+    rows = db.query("SELECT * FROM insights WHERE audience=? ORDER BY id DESC LIMIT 1", who["id"])
     if rows:
         p = json.loads(rows[0]["playbook"])
         out += ["", "## What the first three videos had in common", "",
@@ -128,8 +129,8 @@ def results_md() -> str:
         ["Automation, all logged steps", "90%", auto],
         ["Automation, per published video", "90%", percent(db.automation_per_video())],
         ["Automation, videos the agent started", "90%", percent(db.automation_per_video(True))]]), "",
-        "Automation of all logged steps is agent steps divided by all logged steps, without view checks, reviews and predictions. Starter scripts and manual approvals count as human "
-        "steps. Account setup is done outside the agent and is not counted.", "", "## Videos", "",
+        "Automation of all logged steps is agent steps divided by all logged steps, without view checks, reviews and predictions. Starter scripts, approvals, and each click "
+        "that starts videos or the schedule count as human steps. Account setup is done outside the agent and is not counted.", "", "## Videos", "",
         table(["Video", "Topic", "Hook", "Script by", "Views", "Views/hour", "Likes", "Comments"], [[
             f"[{cell(r['title'])}](https://youtube.com/shorts/{r['youtube_id']})", r["topic"], r["hook_style"], r["source"],
             f"{r['views']:,}", f"{r['views_per_hour']:.1f}", r["likes"], r["comments"]] for r in rows]),
