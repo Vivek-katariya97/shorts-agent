@@ -39,7 +39,8 @@ Open the folder, click the address bar, type `cmd`, press Enter. Then run these 
 | `.venv\Scripts\python -m agent list` | Shows every video and its number |
 | `.venv\Scripts\python -m agent publish 1` | Uploads video 1 after you have watched it |
 | `.venv\Scripts\python -m agent research` | Finds the reference channels and writes the playbook. It shows progress and saves as it goes, so you can stop it with Ctrl+C and run it again to continue |
-| `.venv\Scripts\python -m agent run` | The agent picks a topic, writes a new 3D story, checks it and makes the video. It uses Chrome or Edge in the background and can take many minutes |
+| `.venv\Scripts\python -m agent trends` | Shows the trending topics it found, with their sources |
+| `.venv\Scripts\python -m agent run` | The agent finds a trending topic, checks its facts against the source, writes a new 3D story, checks it and makes the video. It uses Chrome or Edge in the background and can take many minutes |
 
 ### Change the voice
 
@@ -52,8 +53,14 @@ Open the folder, click the address bar, type `cmd`, press Enter. Then run these 
 
 ## 4. Let it run by itself
 
-Set `AUTO_PUBLISH=true` in `.env`, then run `.venv\Scripts\python -m agent autopilot` and leave the window open. Turn off sleep on the PC.
-It publishes at the times in `PUBLISH_TIMES` and records views every hour. It then publishes without asking you.
+1. Make a video with `.venv\Scripts\python -m agent run` and watch it yourself.
+2. Run `.venv\Scripts\python -m agent trial`. It shows the reviewer one good video and four broken ones. Automatic
+   publishing works only after it judges all five correctly.
+3. Set `AUTO_PUBLISH=true` in `.env`.
+4. Run `.venv\Scripts\python -m agent autopilot` and leave the window open. Turn off sleep on the PC.
+
+It publishes at the times in `PUBLISH_TIMES` without asking you, and records views every hour. It only publishes videos
+that the agent wrote and that passed its review.
 
 ## 5. Reports
 

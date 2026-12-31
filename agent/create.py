@@ -51,7 +51,7 @@ def numbers(text: str) -> set[float]:
 def rule_problems(script: dict, topic: str) -> list[str]:
     """Checks that do not depend on a model's opinion."""
     problems = []
-    facts = " ".join(strategy.FACTS["topics"][topic]["facts"])
+    facts = strategy.fact_text(topic)
     scenes = script.get("scenes", [])
     if not 4 <= len(scenes) <= 8:
         problems.append(f"Use 4 to 8 scenes, not {len(scenes)}.")
@@ -108,7 +108,7 @@ def too_similar(title: str) -> list[str]:
 
 
 def write(plan: dict, problems: list[str] | None = None, previous: dict | None = None) -> dict:
-    topic = strategy.FACTS["topics"][plan["topic"]]
+    topic = strategy.topic(plan["topic"])
     playbook = learn.latest() or {}
     prompt = f"""Write one YouTube Short for developers who build AI agents.
 
@@ -138,17 +138,22 @@ Rules:
     return llm.ask_json("script", prompt, SCRIPT_SCHEMA, 0.9)
 
 
+SCORES = ("hook", "clarity", "usefulness", "accuracy", "originality")
+
+
 def critique(script: dict, plan: dict) -> dict:
-    keys = ("hook", "clarity", "usefulness", "accuracy", "originality")
+    keys = SCORES
     schema = {"type": "object", "required": [*keys, "problems"], "properties": {
         **{k: {"type": "integer"} for k in keys}, "problems": LIST}}
-    facts = strategy.FACTS["topics"][plan["topic"]]["facts"]
+    facts = strategy.topic(plan["topic"])["facts"]
     prompt = ("You are a senior engineer who swipes past most Shorts. Score this script 1 to 10 on hook, clarity, "
               "usefulness, accuracy and originality. 7 means you would watch to the end. Accuracy is below 5 if "
               "anything claims a result beyond the facts or the code is wrong. List concrete problems to fix.\n\n"
               + ("This is an acted comedy scene. The robots may say silly, wrong things as jokes. Judge accuracy on the "
                  "narrator's lines, the real problem and the fix. The joke must be easy to follow without sound.\n\n"
-                 if "shots" in script else "") +
+                 if "shots" in script else "")
+              + ("The topic is trending, so also ask: does the first line make a developer stop, and do they leave with "
+                 "something they can use today?\n\n" if strategy.topic(plan["topic"])["kind"] != "story" else "") +
               f"Facts: {json.dumps(facts)}\n\nScript: {json.dumps(script)}")
     r = llm.ask_json("critique", prompt, schema, 0.2)
     scores = [r[k] for k in keys]

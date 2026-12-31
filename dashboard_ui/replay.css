@@ -1,0 +1,52 @@
+:host, .screen { font-family: "Source Sans", "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+.screen { position: relative; border-radius: 28px; padding: 26px 30px 20px; color: #f3f8fa; overflow: hidden;
+  background: linear-gradient(160deg, rgba(20,34,48,.84), rgba(8,15,24,.92)); border: 1px solid rgba(255,255,255,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 22px 50px -18px rgba(90,35,0,.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
+.caption { min-height: 136px; max-width: 860px; }
+.meta { display: flex; gap: 12px; align-items: center; font-size: 15px; color: #b9c8d1; }
+.who { padding: 2px 12px; border-radius: 99px; font-weight: 700; color: #06222a; background: #5fe3f7; }
+.human .who { color: #2b1000; background: #ff9d52; }
+.title { font: 400 34px/1.15 "Agent Display", "Segoe UI", sans-serif; margin: 10px 0 6px; letter-spacing: -.01em; }
+.detail { font-size: 18px; line-height: 1.4; color: #dfe9ee; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.about { font-size: 15px; color: #a9bac4; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scroll { overflow-x: auto; margin: 0 -10px; }
+.stage { display: block; width: 100%; min-width: 760px; height: auto; }
+.track { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 5; stroke-linecap: round; }
+.trail { fill: none; stroke: #1fb5d0; stroke-width: 5; stroke-linecap: round; }
+.top { fill: #263846; stroke: rgba(255,255,255,.28); stroke-width: 1.5; }
+.side { fill: #15222d; }
+.seen .top { fill: #14566a; stroke: #5fe3f7; }
+.on .top { fill: #1595ab; }
+.on.person .top { fill: #d9731a; stroke: #ffc28f; }
+.next .top { stroke: #ffd23f; stroke-width: 3; animation: wait 1.4s ease-in-out infinite; }
+.label { fill: #b9c8d1; font-size: 19px; font-weight: 600; text-anchor: middle; }
+.seen .label { fill: #fff; }
+.num { fill: #dfe9ee; font-size: 16px; text-anchor: middle; }
+.mark-agent { fill: #35bfd6; } .mark-human { fill: #ec8534; }
+.redo { fill: none; stroke: #ffd23f; stroke-width: 3; opacity: 0; }
+.redo.show { opacity: 1; }
+.person-figure { opacity: 0; transition: opacity .25s; } .person-figure.show { opacity: 1; }
+.blink { animation: blink 4.5s infinite; transform-box: fill-box; transform-origin: center; }
+.face { display: none; } .face.show { display: inline; }
+.bar { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.12); border-radius: 99px; height: 42px; min-width: 42px; font-size: 22px; line-height: 1; padding: 0 6px 3px; }
+button:hover { background: rgba(255,255,255,.22); }
+button:focus-visible { outline: 3px solid #ffd23f; outline-offset: 2px; }
+.play { background: #ffc22e; border-color: #ffe08a; color: #14212b; font-weight: 700; font-size: 17px; padding: 0 24px; min-width: 104px; }
+.play:hover { background: #ffd25e; }
+.ticks { flex: 1; display: flex; gap: 2px; min-width: 0; height: 42px; align-items: center; }
+.ticks button { flex: 1 1 0; min-width: 3px; max-width: 46px; height: 32px; padding: 0; border: 0; background: none; border-radius: 6px; display: grid; place-items: center; opacity: .42; }
+.ticks button i { display: block; width: min(14px, 90%); aspect-ratio: 1; background: #35bfd6; border-radius: 50%; }
+.ticks button.h i { background: #ec8534; border-radius: 3px; }
+.ticks button.past { opacity: 1; }
+.ticks button.now i { box-shadow: 0 0 0 3px #101a24, 0 0 0 5px #fff; }
+.count { font-size: 15px; color: #dfe9ee; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.legend { position: absolute; top: 28px; right: 30px; display: flex; gap: 16px; font-size: 15px; color: #dfe9ee; }
+.legend i { display: inline-block; width: 12px; height: 12px; margin-right: 7px; background: #35bfd6; border-radius: 50%; }
+.legend i.sq { background: #ec8534; border-radius: 3px; }
+@keyframes wait { 50% { stroke-opacity: .25; } }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+@media (max-width: 700px) { .screen { padding: 20px 18px 16px; } .title { font-size: 26px; } .legend { position: static; margin-top: 10px; } .bar { flex-wrap: wrap; } .ticks { order: 9; flex-basis: 100%; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

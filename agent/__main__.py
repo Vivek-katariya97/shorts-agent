@@ -8,11 +8,13 @@ from . import config, db
 
 def autopilot() -> None:
     """Make and publish at each time in PUBLISH_TIMES, and measure every hour. Keep the window open."""
-    from . import graph, publish
+    from . import graph, publish, review
     if not config.AUTO_PUBLISH:
         sys.exit("Set AUTO_PUBLISH=true in .env first. Autopilot publishes without asking you.")
     if not db.get_setting("channel_id"):
         sys.exit('Run ".venv\\Scripts\\python -m agent auth" first.')
+    if not review.trusted():
+        sys.exit('The reviewer must pass its trial first. Run ".venv\\Scripts\\python -m agent trial".')
     print(f"Autopilot is on. Publishing at {', '.join(config.PUBLISH_TIMES)}. Press Ctrl+C to stop.")
     last_measure = 0.0
     while True:
@@ -24,7 +26,9 @@ def autopilot() -> None:
                 db.set_setting(key, "done")  # marked first, so a crash cannot publish twice
                 if publish.published_today() < config.MAX_PER_DAY:
                     try:
-                        ready = db.query("SELECT id FROM videos WHERE status='ready' ORDER BY id LIMIT 1")
+                        # Only videos that the agent made and passed. Starter videos always wait for a person.
+                        ready = db.query("SELECT id FROM videos v WHERE status='ready' AND source='agent' AND 1=(SELECT passed "
+                                         "FROM reviews WHERE video_id=v.id ORDER BY id DESC LIMIT 1) ORDER BY id LIMIT 1")
                         print(publish.publish(ready[0]["id"]) if ready else graph.run().get("outcome"))
                     except Exception as e:
                         print(f"  this slot failed: {e}")
@@ -91,6 +95,7 @@ def main() -> None:
                        ("research", "find channels and learn from them"), ("starters", "render the starter videos"),
                        ("skits", "render the 3D skits"),
                        ("run", "make one video from start to finish"), ("autopilot", "publish on schedule by itself"),
+                       ("trends", "show the trending topics that are ready, and look for new ones"),
                        ("playbook", "rebuild the playbook from saved research, without new searches"),
                        ("measure", "record current views"), ("report", "write the submission documents"),
                        ("list", "show all videos")):
@@ -100,6 +105,8 @@ def main() -> None:
     own.add_argument("id", type=int)
     own.add_argument("file")
     s.add_parser("script", help="print the lines of one video, to read aloud").add_argument("id", type=int)
+    s.add_parser("review", help="let the agent watch one finished video").add_argument("id", type=int)
+    s.add_parser("trial", help="test the reviewer with videos broken on purpose").add_argument("id", type=int, nargs="?")
     new = s.add_parser("title", help="change a title before publishing")
     new.add_argument("id", type=int)
     new.add_argument("text")
@@ -153,6 +160,23 @@ def main() -> None:
         for v in db.query("SELECT script FROM videos WHERE id=?", a.id):
             script = json.loads(v["script"])
             print("\n".join(x["say"] for x in script.get("scenes") or script["shots"]))
+    elif a.cmd == "trends":
+        from . import trends
+        if not trends.waiting():
+            trends.find()
+        for t in trends.waiting():
+            print(f"\n{t['name']}: {t['title']}\n  {t['heat']}\n  {t['source']}")
+    elif a.cmd == "review":
+        from . import review
+        sys.exit(0 if review.video(a.id)["passed"] else "The review did not pass.")
+    elif a.cmd == "trial":
+        from . import review
+        rows = db.query("SELECT id FROM videos WHERE status IN ('ready','published') AND path IS NOT NULL ORDER BY id DESC LIMIT 1")
+        if not a.id and not rows:
+            sys.exit("Make a video first.")
+        if not review.trial(a.id or rows[0]["id"]):
+            sys.exit("The reviewer made a mistake, so automatic publishing stays blocked.")
+        print("The reviewer judged all 5 correctly.")
     elif a.cmd == "title":
         from . import publish
         publish.retitle(a.id, a.text)

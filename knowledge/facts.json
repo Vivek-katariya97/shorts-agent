@@ -1,6 +1,22 @@
 {
   "about": "Only facts in this file may be stated as Vivek's results. Numbers not listed here are rejected by the quality gate.",
   "topics": {
+    "how-i-make-shorts": {
+      "title": "How I make 3D robot Shorts with AI for free",
+      "kind": "howto",
+      "name": "3D robot",
+      "hook": "howto",
+      "first": true,
+      "facts": [
+        "Vivek makes 3D robot Shorts with AI on a normal PC, and it costs ₹0.",
+        "Step 1: an agent built in Python with LangGraph picks the topic, and Gemini's free tier writes the script.",
+        "Step 2: plain code checks every number in the script against a list of facts. A bad draft goes back, up to 5 times.",
+        "Step 3: Kokoro, a free open source voice model, gives each robot its own voice. It runs on the PC.",
+        "Step 4: the robots and the shop are a three.js scene. A browser without a window draws it frame by frame, 30 pictures for each second.",
+        "Step 5: code generates the music and sound effects, and FFmpeg joins everything into 1 vertical video.",
+        "Vivek watches the video before the agent uploads it with the YouTube Data API."
+      ]
+    },
     "agent-reliability": {
       "title": "Making an agent reliable",
       "facts": [

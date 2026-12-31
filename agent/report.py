@@ -2,7 +2,7 @@
 import csv
 import json
 
-from . import config, db, learn, strategy
+from . import config, db, learn, predict, strategy
 
 
 def cell(x) -> str:
@@ -64,19 +64,76 @@ def research_md() -> str:
     return "\n".join(out)
 
 
+def trends_table() -> str:
+    rows = db.query("SELECT t.*, (SELECT title FROM videos WHERE topic=t.key AND status='published') AS video FROM topics t ORDER BY found_at DESC")
+    return table(["Topic", "Found", "Signal when found", "Why it was picked", "Video"], [
+        [f"[{cell(t['name'])}]({t['source']})", t["found_at"][:10], t["heat"], t["why"], t["video"] or "not published"] for t in rows]) if rows else "None yet."
+
+
+def percent(x: float | None) -> str:
+    return "-" if x is None else f"{x:.0f}%"
+
+
+def automation_md() -> list[str]:
+    rows = db.query("SELECT * FROM videos WHERE youtube_id IS NOT NULL ORDER BY published_at")
+    if not rows:
+        return []
+    names = list(db.jobs(rows[0]))
+    return ["", "## Automation per published video", "",
+            "Each video has 5 jobs, and each job counts once. Retries cannot raise this figure.", "",
+            f"**All published videos: {percent(db.automation_per_video())}. Videos the agent started itself: "
+            f"{percent(db.automation_per_video(True))}.**", "",
+            table(["Video", *[n.capitalize() for n in names]], [[v["title"], *db.jobs(v).values()] for v in rows])]
+
+
+def reviewer_md() -> list[str]:
+    out, trial = ["", "## The agent's own reviewer", ""], json.loads(db.get_setting("reviewer trial") or "{}")
+    if trial:
+        right = sum(r["right"] for r in trial["rows"])
+        out += [f"Trial on {trial['at'][:10]}: {right} of {len(trial['rows'])} judged correctly. The broken copies were made on purpose.", "",
+                table(["Shown to the reviewer", "Should", "Correct", "What it said"],
+                      [[r["case"], r["expected"], "yes" if r["right"] else "NO", "; ".join(r["found"]) or "passed"] for r in trial["rows"]]), ""]
+    rows = db.query("SELECT r.*, v.title FROM reviews r JOIN videos v ON v.id=r.video_id ORDER BY r.id")
+    out.append(table(["Video", "Result", "Problems"], [[r["title"], "passed" if r["passed"] else "stopped",
+               "; ".join(json.loads(r["problems"]))] for r in rows]) if rows else "No video reviewed yet.")
+    return out
+
+
+def predictions_md() -> list[str]:
+    rows = db.query("SELECT p.*, v.title FROM predictions p JOIN videos v ON v.id=p.video_id WHERE v.youtube_id IS NOT NULL ORDER BY p.at")
+    out = ["", "## Predictions made before publishing", "",
+           f"The agent predicts the views after {predict.HOURS} hours, and stores the prediction before the upload. "
+           "The simple guess is the median of its earlier videos.", ""]
+    if not rows:
+        return out + ["None yet."]
+    judged = [r for r in rows if r["actual"] is not None]
+    if judged:
+        inside = sum(r["low"] <= r["actual"] <= r["high"] for r in judged)
+        out += [f"Inside the predicted range: {inside} of {len(judged)}.", ""]
+        fair = [r for r in judged if r["baseline"] is not None]
+        if fair:
+            better = sum(abs(predict.miss(r["actual"], r["mid"])) < abs(predict.miss(r["actual"], r["baseline"])) for r in fair)
+            out += [f"Closer than the simple guess: {better} of {len(fair)}.", ""]
+    return out + [table(["Video", "Predicted", "Range", "Simple guess", "Real", "Why", "Biggest doubt"], [[
+        r["title"], f"{r['mid']:,}", f"{r['low']:,} to {r['high']:,}", "-" if r["baseline"] is None else f"{r['baseline']:,}",
+        "too early" if r["actual"] is None else f"{r['actual']:,}", r["why"], r["doubt"]] for r in rows])]
+
+
 def results_md() -> str:
     t, rows = totals(), sorted(strategy.results(), key=lambda r: r["published_at"])
     auto = f"{t['automation']:.0f}%" if t["automation"] is not None else "no steps yet"
     out = ["# Results and experiments", "", table(["Target", "Goal", "Actual"], [
         ["Accounts researched", 20, t["accounts"]], ["Videos published", 3, t["published"]],
         ["Best single video", "10,000", f"{t['best']:,}"], ["Total views", "25,000", f"{t['views']:,}"],
-        ["Automation", "90%", auto]]), "",
-        "Automation is agent steps divided by all logged steps, without the hourly view checks. Starter scripts and manual approvals count as human "
+        ["Automation, all logged steps", "90%", auto],
+        ["Automation, per published video", "90%", percent(db.automation_per_video())],
+        ["Automation, videos the agent started", "90%", percent(db.automation_per_video(True))]]), "",
+        "Automation of all logged steps is agent steps divided by all logged steps, without view checks, reviews and predictions. Starter scripts and manual approvals count as human "
         "steps. Account setup is done outside the agent and is not counted.", "", "## Videos", "",
         table(["Video", "Topic", "Hook", "Script by", "Views", "Views/hour", "Likes", "Comments"], [[
             f"[{cell(r['title'])}](https://youtube.com/shorts/{r['youtube_id']})", r["topic"], r["hook_style"], r["source"],
             f"{r['views']:,}", f"{r['views_per_hour']:.1f}", r["likes"], r["comments"]] for r in rows]),
-        "", "## Results by choice", ""]
+        *automation_md(), *reviewer_md(), *predictions_md(), "", "## Trending topics the agent found", "", trends_table(), "", "## Results by choice", ""]
     for key in ("topic", "hook_style"):
         groups: dict[str, list] = {}
         for r in rows:

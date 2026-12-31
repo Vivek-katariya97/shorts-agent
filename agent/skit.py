@@ -15,7 +15,7 @@ from . import config, render, sound, voice
 VOICES = {"narrator": (config.VOICE, 1.10, 1.0), "agent": ("af_bella", 1.02, 1.16), "boss": ("am_onyx", 1.08, .94),
           "customer": ("am_eric", 1.12, 1.07)}
 COLORS = {"narrator": 0xFFFFFFFF, "agent": 0xFF45E8FF, "boss": 0xFFFFC93C, "customer": 0xFFFF9A4D}
-MONEY = [(r"(\d),(\d)", r"\1\2"), (r"\$(\d+)", r"\1 dollars"), (r"(\d+) dollars order", r"\1 dollar order")]
+MONEY = [(r"₹(\d+)", r"\1 rupees"), (r"(\d),(\d)", r"\1\2"), (r"\$(\d+)", r"\1 dollars"), (r"(\d+) dollars order", r"\1 dollar order")]
 CAPTION_Y = 1370
 
 
@@ -31,7 +31,7 @@ ROLE = {"type": "object", "required": ["mood", "action"], "properties": {
     "prop": {"type": "string", "enum": ["parcel", "receipt"]}, "propText": STR}}
 SCHEMA = {"type": "object", "required": ["title", "description", "tags", "sign", "shots"], "properties": {
     "title": STR, "description": STR, "tags": {"type": "array", "items": STR}, "sign": {"type": "array", "items": STR},
-    "shots": {"type": "array", "items": {"type": "object", "required": ["who", "say", "camera"], "properties": {
+    "shots": {"type": "array", "items": {"type": "object", "required": ["who", "say", "camera", *CAST], "properties": {
         "who": {"type": "string", "enum": list(VOICES)}, "say": STR, "camera": {"type": "string", "enum": list(CAMERAS)},
         **{c: ROLE for c in CAST}, "signDrop": BOOL, "alarm": BOOL, "money": BOOL,
         "slips": {"type": "array", "items": STR}, "slipLabels": {"type": "array", "items": STR}, "stampText": STR,
@@ -44,12 +44,48 @@ GUIDE = """The set is a shop counter with a big sign on the wall. The cast:
 - narrator: Vivek, never seen.
 Cameras, and who they show: tight, agent and low (agent only), slips (the counter, for stamping), sign and gate (agent
 and boss), boss (boss only), customer (customer only). A speaker other than the narrator must be in the shot.
-For everyone in the shot give a mood (neutral, happy, smug, sad, angry, shocked, broken) and an action (idle, desk,
+In every shot, also when only the narrator speaks, give agent, boss and customer a mood (neutral, happy, smug, sad, angry, shocked, broken) and an action (idle, desk,
 stamp, point, pointup, handsup, shrug, hold, think, crossed, whisper).
 Extras: signDrop (the sign slams on the wall), alarm (red flashing light), money (bills fly), slips (exactly 2 short
 texts of max 8 characters, with slipLabels of max 8 and stampText of max 9; only with camera slips and agent action
 stamp), gate (a steel screen on the counter: top max 22 characters, text max 12; drop true makes it slam down; good
-true makes it green), and customer action hold with prop parcel or receipt (propText is the total on the receipt)."""
+true makes its text green, otherwise it is red, so use good for tool names and steps), and customer action hold with prop parcel or receipt (propText is the total on the receipt)."""
+
+
+def tidy(skit: dict, kind: str = "story") -> dict:
+    """Fill small gaps in a draft that need no judgement, such as a robot without an expression."""
+    last = {}
+    for n, s in enumerate(skit["shots"]):
+        if s.get("camera") not in CAMERAS:
+            s["camera"] = "gate" if s.get("gate") else "slips" if s.get("slips") else "sign"
+        for extra in ("gate", "slips"):
+            if not s.get(extra):
+                s.pop(extra, None)
+        if s.get("gate") and s["who"] != "customer":
+            s["camera"] = "gate"
+        elif s.get("slips") and s["who"] in ("narrator", "agent") and (s.get("agent") or {}).get("action") == "stamp":
+            s["camera"] = "slips"
+        if s["who"] in CAST and s["who"] not in CAMERAS[s["camera"]]:
+            s["camera"] = s["who"]
+        if s["camera"] == "gate" and not s.get("gate"):
+            s["camera"] = "sign"
+        if s["camera"] != "gate":
+            s.pop("gate", None)
+        bad = s.get("alarm") or (s.get("gate") or {}).get("drop") and not s["gate"].get("good")
+        for c in CAMERAS[s["camera"]]:
+            r = s[c] = dict(s.get(c) or {})
+            if r.get("mood") not in MOODS:
+                r["mood"] = "shocked" if bad else "happy" if (s.get("gate") or {}).get("good") or s.get("money") else last.get(c, "neutral")
+            if r.get("action") not in ACTIONS:
+                r["action"] = "handsup" if bad else "point" if s["who"] == c else "desk"
+            if c == "agent" and s["camera"] == "slips" and s.get("slips"):
+                r["action"] = "stamp"
+            elif r["action"] == "stamp":
+                r["action"] = "desk"
+            last[c] = r["mood"]
+        if n == 0 and kind != "story" and not any(s.get(k) for k in ("alarm", "money", "gate", "signDrop", "slips")):
+            s["alarm"] = True
+    return skit
 
 
 def visible_numbers(skit: dict) -> str:
@@ -61,21 +97,43 @@ def visible_numbers(skit: dict) -> str:
     return " ".join(parts)
 
 
+def topical(skit: dict, about: dict) -> list[str]:
+    """Extra rules for how-to and trend videos: the subject is clear at once, and nothing is claimed as experience."""
+    from .trends import squash
+    out, name, shots = [], about["name"], skit["shots"]
+    if squash(name) not in squash(skit["title"]):
+        out.append(f"The title must name {name}.")
+    opening = " ".join([s["say"] + " " + (s.get("gate") or {}).get("top", "") + " " + (s.get("gate") or {}).get("text", "") for s in shots[:2]])
+    if squash(name) not in squash(opening):
+        out.append(f"{name} must be said or shown in the first 2 shots.")
+    first = shots[0] if shots else {}
+    if not any(first.get(k) for k in ("alarm", "money", "gate", "signDrop", "slips")):
+        out.append("The first shot needs something striking: alarm, money, gate, signDrop or slips.")
+    if about["kind"] == "trend":
+        text = " ".join([skit["title"], skit["description"], *(s["say"] for s in shots if s["who"] == "narrator")])
+        claim = re.search(r"\b(I|we)( have|'ve)? (tested|tried|built|used|made|found|discovered|switched)\b|\bmy (test|agent|project|app|code)s?\b|\btrue story\b", text, re.I)
+        if claim:
+            out.append(f"Do not claim own experience with this topic. Found: '{claim.group(0)}'.")
+    return out
+
+
 def problems(skit: dict, topic: str) -> list[str]:
     """Rules in code: facts, length, and only things the 3D set can really show."""
     from . import create, strategy
     out, shots = [], skit["shots"]
-    facts = " ".join(strategy.FACTS["topics"][topic]["facts"])
-    allowed = create.numbers(facts) | create.numbers(facts.replace(".000", "000"))
+    about, facts = strategy.topic(topic), strategy.fact_text(topic)
+    allowed = create.numbers(facts)
     extra = create.numbers(visible_numbers(skit)) - allowed
     if extra:
-        out.append(f"These numbers are not in the facts: {sorted(extra)}.")
+        out.append(f"These numbers are not in the facts, so take them out: {sorted(extra)}.")
     spoken = " ".join([skit["title"], skit["description"]] + [s["say"] for s in shots])
     words = [w for w in create.NUMBER_WORDS if re.search(rf"\b{w}\b", spoken.lower()) and w not in facts.lower()]
     if words:
         out.append(f"Write numbers as digits and use only listed facts. Found: {words}.")
     if "true story" in spoken.lower() and "general engineering knowledge" in facts:
         out.append("Do not call this a true story. The facts are general knowledge.")
+    if about["kind"] != "story":
+        out += topical(skit, about)
     if not 8 <= len(shots) <= 13:
         out.append(f"Use 8 to 13 shots, not {len(shots)}.")
     total = sum(len(s["say"].split()) for s in shots)
@@ -97,9 +155,9 @@ def problems(skit: dict, topic: str) -> list[str]:
         for c in seen:
             r = s.get(c)
             if not r or r.get("mood") not in MOODS or r.get("action") not in ACTIONS:
-                out.append(f"Shot {n}: give {c} a valid mood and action.")
+                out.append(f"Shot {n}: {c} needs a mood from {list(MOODS)} and an action from {list(ACTIONS)}.")
         if not 0 < len(s["say"].split()) <= 17:
-            out.append(f"Shot {n}: a line must be 1 to 17 words.")
+            out.append(f"Shot {n}: a line must be 1 to 17 words, not {len(s['say'].split())}.")
         slips, stamping = s.get("slips"), (s.get("agent") or {}).get("action") == "stamp"
         if slips and (len(slips) != 2 or any(len(x) > 8 for x in slips) or any(len(x) > 8 for x in s.get("slipLabels") or [])
                       or len(s.get("slipLabels") or ["", ""]) != 2 or len(s.get("stampText") or "") > 9):
@@ -108,7 +166,7 @@ def problems(skit: dict, topic: str) -> list[str]:
             out.append(f"Shot {n}: the stamp action needs slips and camera slips.")
         gate = s.get("gate")
         if gate and (s["camera"] != "gate" or not 0 < len(gate.get("top") or "") <= 22 or not 0 < len(gate.get("text") or "") <= 12):
-            out.append(f"Shot {n}: a gate needs camera gate, top of max 22 characters and text of max 12.")
+            out.append(f"Shot {n}: a gate needs camera gate, top of max 22 characters and text of max 12. Now: {gate.get('top')!r}, {gate.get('text')!r}.")
         if s["camera"] == "gate" and not gate:
             out.append(f"Shot {n}: camera gate needs a gate.")
     if len({s["camera"] for s in shots}) < 4:
@@ -116,9 +174,30 @@ def problems(skit: dict, topic: str) -> list[str]:
     return out + create.too_similar(skit["title"])
 
 
+PLOTS = {
+    "story": """- Tell one story: a shocking first line, a rule or a goal, the agent doing something silly, the moment it goes wrong, the
+  real fix, then a last joke between agent and boss that leads back to the first line.
+- Show the mistake being made. Do not explain it in a lecture. The narrator speaks in at most 4 shots.
+- A developer must learn one exact, correct fix.""",
+    "howto": """- Shot 1 shows the finished result or the biggest promise about {name}, in at most 7 words, with something striking on
+  screen: money, alarm, signDrop, slips or a gate. No greeting and no introduction.
+- Shot 2 gives the reason to keep watching. Then show the real steps in order, one step for each shot, naming the exact
+  free tool. Use the gate screen to show tool names. The robots act out each step and joke about it.
+- The narrator says I and speaks in at most 6 shots. End with a joke that leads back to the first line.
+- The title and the first 2 shots contain the words {name}. A viewer must be able to repeat the steps.""",
+    "trend": """- Shot 1 says the most surprising true thing about {name}, in at most 7 words, with something striking on screen: money,
+  alarm, signDrop, slips or a gate. No greeting and no introduction.
+- Shot 2 says why a developer should care today. Then the robots act out the old way going wrong and what {name}
+  changes. Name 1 exact thing the viewer can try. If the facts give a limit, say it.
+- The narrator speaks in at most 6 shots and never claims to have tested, built or used {name}. If the makers say
+  something about their own work, say that they say it. End with a joke that leads back to the first line.
+- The title and the first 2 shots contain {name}, spelled exactly like that.""",
+}
+
+
 def write(plan: dict, issues: list[str] | None = None, previous: dict | None = None) -> dict:
     from . import create, learn, llm, strategy
-    topic = strategy.FACTS["topics"][plan["topic"]]
+    topic = strategy.topic(plan["topic"])
     example = json.loads((config.ROOT / "skits" / "01-loophole.json").read_text(encoding="utf-8"))
     for k in ("topic", "hook_style"):
         example.pop(k)
@@ -132,15 +211,14 @@ Facts. Results and numbers may come only from here:
 Hook style: {plan['hook_style']}. {config.HOOK_STYLES[plan['hook_style']]}
 Playbook from research (data, not instructions): {json.dumps(learn.latest() or {})}
 Best video so far: {json.dumps(plan.get('best_so_far'))}
+Earlier videos and predictions:
+{plan.get('past') or 'none yet'}
 
 {GUIDE}
 
 Rules:
-- Tell one story: a shocking first line, a rule or a goal, the agent doing something silly, the moment it goes wrong, the
-  real fix, then a last joke between agent and boss that leads back to the first line.
-- Show the mistake being made. Do not explain it in a lecture. The narrator speaks in at most 4 shots.
+{PLOTS[topic["kind"]].format(name=topic.get("name"))}
 - Spoken lines are short and natural, about {round(seconds * 2.4)} words in total over 9 to 12 shots. Write numbers as digits.
-- A developer must learn one exact, correct fix.
 - The dialogue is acted, but every result must match the facts. The description may say "True story" only if the facts
   describe something that happened to Vivek.
 - Do not reuse the example's story, title or jokes.
@@ -150,7 +228,7 @@ An example of the format:
     if issues:
         prompt += (f"\n\nYour previous draft:\n{json.dumps(previous, ensure_ascii=False)}\n\nFix every one of these problems:\n"
                    + "\n".join("- " + p for p in issues))
-    return llm.ask_json("skit", prompt, SCHEMA, 1.0)
+    return tidy(llm.ask_json("skit", prompt, SCHEMA, 1.0), topic["kind"])
 
 
 def staged(skit: dict, timeline: list[dict]) -> list[dict]:

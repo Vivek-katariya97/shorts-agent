@@ -1,4 +1,4 @@
-"""The LangGraph agent: measure, choose, write, check (revise up to 3 times), render, publish."""
+"""The LangGraph agent: measure, choose, write, check (revise up to 5 times), render, review, publish."""
 import json
 import shutil
 import time
@@ -7,9 +7,9 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from . import config, create, db, publish, render, skit, strategy
+from . import config, create, db, publish, render, review, skit, strategy
 
-MAX_DRAFTS = 4
+MAX_REMAKES = 1  # a video is drawn again at most once after its review
 
 
 class State(TypedDict, total=False):
@@ -18,6 +18,9 @@ class State(TypedDict, total=False):
     critique: dict
     problems: list[str]
     drafts: int
+    spare: dict
+    remakes: int
+    reviewed: str
     source: str
     video_id: int
     duration: float
@@ -50,7 +53,7 @@ def measure_node(state: State) -> dict:
 def choose_node(state: State) -> dict:
     plan = strategy.choose()
     print(f"  {plan['topic']} / {plan['hook_style']}")
-    return {"plan": plan, "drafts": 0, "problems": [], "source": "agent", "detail": f"{plan['topic']}/{plan['hook_style']}"}
+    return {"plan": plan, "drafts": 0, "remakes": 0, "problems": [], "source": "agent", "detail": f"{plan['topic']}/{plan['hook_style']}"}
 
 
 @timed("write script")
@@ -60,24 +63,38 @@ def write_node(state: State) -> dict:
             "drafts": state["drafts"] + 1}
 
 
+def mean(critique: dict) -> float:
+    return sum(critique[k] for k in create.SCORES) / len(create.SCORES)
+
+
+def good_enough(critique: dict) -> bool:
+    """Correct and decent, though not great. Used only when no draft passes in full."""
+    return critique["accuracy"] >= 7 and mean(critique) >= 6
+
+
 @timed("check quality")
 def check_node(state: State) -> dict:
     rules = skit.problems if "shots" in state["script"] else create.rule_problems
     problems = rules(state["script"], state["plan"]["topic"])
-    critique = {}
+    critique, spare = {}, state.get("spare")
     if not problems:
         critique = create.critique(state["script"], state["plan"])
         if not critique["passed"]:
             problems = critique["problems"] or ["Make the hook and the takeaway stronger."]
+            if good_enough(critique) and (not spare or mean(critique) > mean(spare["critique"])):
+                spare = {"script": state["script"], "critique": critique}
+    if problems and state["drafts"] >= config.MAX_DRAFTS and spare:
+        print(f"  using the best draft, scored {mean(spare['critique']):.1f} of 10")
+        return {**spare, "problems": [], "spare": spare, "detail": f"best of {state['drafts']} drafts"}
     for p in problems:
         print(f"  fix: {p}")
-    return {"problems": problems, "critique": critique, "detail": "; ".join(problems) or "passed"}
+    return {"problems": problems, "critique": critique, "spare": spare, "detail": "; ".join(problems) or "passed"}
 
 
 def after_check(state: State) -> str:
     if not state["problems"]:
         return "render"
-    return "write" if state["drafts"] < MAX_DRAFTS else "reject"
+    return "write" if state["drafts"] < config.MAX_DRAFTS else "reject"
 
 
 def save(state: State, status: str) -> int:
@@ -113,9 +130,29 @@ def render_node(state: State) -> dict:
     return {"video_id": vid, "duration": length, "outcome": "ready", "detail": f"{length:.0f}s"}
 
 
+def review_node(state: State) -> dict:
+    """Watch the finished video. One bad script may be written again. Anything else waits for a person."""
+    vid = state["video_id"]
+    print("- review video")
+    try:
+        r = review.video(vid)
+    except Exception as e:  # the video is finished, so a problem here must not lose it
+        print(f"  the review could not be done now ({type(e).__name__}). Later: .venv\\Scripts\\python -m agent review {vid}")
+        return {"reviewed": "not done"}
+    if r["passed"]:
+        return {"reviewed": "passed"}
+    if r["technical"] or state.get("remakes", 0) >= MAX_REMAKES:
+        return {"reviewed": "failed"}
+    print("  writing it again with these problems in mind")
+    db.update("videos", vid, status="replaced")
+    return {"reviewed": "remake", "problems": r["content"], "drafts": 0, "spare": None, "remakes": state.get("remakes", 0) + 1}
+
+
 def publish_node(state: State) -> dict:
     vid = state["video_id"]
-    if not config.AUTO_PUBLISH:
+    if state["reviewed"] != "passed":
+        print(f"  the review was {state['reviewed']}, so this video will not be published automatically")
+    if not config.AUTO_PUBLISH or state["reviewed"] != "passed" or not review.trusted():
         print(f'  waiting for you. Watch it, then run: .venv\\Scripts\\python -m agent publish {vid}')
         return {"outcome": "waiting for approval"}
     return {"outcome": publish.publish(vid)}
@@ -124,7 +161,7 @@ def publish_node(state: State) -> dict:
 def build():
     g = StateGraph(State)
     for name, fn in (("measure", measure_node), ("choose", choose_node), ("write", write_node), ("check", check_node),
-                     ("reject", reject_node), ("render", render_node), ("publish", publish_node)):
+                     ("reject", reject_node), ("render", render_node), ("review", review_node), ("publish", publish_node)):
         g.add_node(name, fn)
     g.add_edge(START, "measure")
     g.add_edge("measure", "choose")
@@ -132,13 +169,14 @@ def build():
     g.add_edge("write", "check")
     g.add_conditional_edges("check", after_check, ["write", "render", "reject"])
     g.add_edge("reject", END)
-    g.add_edge("render", "publish")
+    g.add_edge("render", "review")
+    g.add_conditional_edges("review", lambda s: "write" if s["reviewed"] == "remake" else "publish", ["write", "publish"])
     g.add_edge("publish", END)
     return g.compile()
 
 
 def run() -> dict:
-    return build().invoke({}, {"recursion_limit": 40})
+    return build().invoke({}, {"recursion_limit": 60})
 
 
 def revoice(video_id: int, recording: Path) -> None:

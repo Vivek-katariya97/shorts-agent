@@ -1,7 +1,7 @@
 import json
 import time
 
-from . import config, create, db, strategy, youtube
+from . import config, create, db, predict, review, strategy, youtube
 
 FOOTER = "\n\nMade with an AI agent I built."
 
@@ -22,7 +22,7 @@ def retitle(video_id: int, title: str) -> None:
         raise RuntimeError(f"Video {video_id} is '{v['status']}'. Only a video that is 'ready' can be renamed here.")
     if not 0 < len(title) <= 100:
         raise RuntimeError("A YouTube title needs 1 to 100 characters.")
-    extra = create.numbers(title) - create.numbers(" ".join(strategy.FACTS["topics"][v["topic"]]["facts"]).replace(".000", "000")) - create.numbers(v["title"])
+    extra = create.numbers(title) - create.numbers(strategy.fact_text(v["topic"])) - create.numbers(v["title"])
     if extra:
         raise RuntimeError(f"These numbers are not in the facts: {sorted(extra)}.")
     db.update("videos", video_id, title=title, script={**json.loads(v["script"]), "title": title})
@@ -41,9 +41,17 @@ def publish(video_id: int, actor: str = "agent") -> str:
         raise RuntimeError(f"Video {video_id} is '{v['status']}', not ready to publish.")
     if published_today() >= config.MAX_PER_DAY:
         raise RuntimeError(f"Daily maximum of {config.MAX_PER_DAY} reached.")
+    if actor != "human":
+        checked = review.latest(video_id)
+        if not checked or not checked["passed"]:
+            raise RuntimeError(f"Video {video_id} has not passed the agent's review, so it was not published.")
+        if not review.trusted():
+            raise RuntimeError(f'The reviewer has not passed its trial yet. Run ".venv\\Scripts\\python -m agent trial {video_id}" first.')
+    predict.before_publishing(video_id)
     script = json.loads(v["script"])
     started = time.time()
-    r = youtube.upload(v["path"], v["title"], script["description"] + FOOTER, script["tags"])
+    source = strategy.topic(v["topic"]).get("source") if v["topic"] else None
+    r = youtube.upload(v["path"], v["title"], script["description"] + (f"\n\nSource: {source}" if source else "") + FOOTER, script["tags"])
     db.update("videos", video_id, youtube_id=r["id"], privacy=r["privacy"], published_at=db.now(),
               status="published" if r["privacy"] == "public" else "uploaded")
     if actor == "human":
@@ -73,5 +81,6 @@ def measure(yt=None) -> int:
             privacy = item["status"]["privacyStatus"]
             db.update("videos", v["id"], privacy=privacy, status="published" if privacy == "public" else "uploaded")
             count += 1
+    predict.judge()
     db.step("measure views", seconds=time.time() - started, detail=f"{count} videos")
     return count

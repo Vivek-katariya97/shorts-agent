@@ -24,8 +24,11 @@ GEMINI_MODELS = [m.strip() for m in os.getenv(
 AUTO_PUBLISH = os.getenv("AUTO_PUBLISH", "false").strip().lower() == "true"
 # skit = 3D robot stories. slides = the faster 2D style.
 FORMAT = os.getenv("FORMAT", "skit").strip().lower()
+# trends = what people talk about now. projects = only the topics in knowledge/facts.json.
+TOPICS = os.getenv("TOPICS", "trends").strip().lower()
 PRIVACY = os.getenv("PRIVACY", "public").strip().lower()
 PUBLISH_TIMES = [t.strip() for t in os.getenv("PUBLISH_TIMES", "11:00,18:30,21:30").split(",") if t.strip()]
+MAX_DRAFTS = 6  # scripts tried for one video
 MAX_PER_DAY = int(os.getenv("MAX_PER_DAY", "3"))
 # kokoro runs on this PC. gemini uses the free tier, with Kokoro as the backup.
 VOICE_ENGINE = os.getenv("VOICE_ENGINE", "kokoro").strip().lower()
@@ -47,6 +50,7 @@ EXCLUDED_CHANNELS = {
 TARGET_ACCOUNTS = 20
 SPARE_ACCOUNTS = 3  # found on top of the target, in case one turns out to be unsuitable
 HOOK_STYLES = {
+    "howto": "Open with the finished result or a clear promise, then show the exact steps.",
     "failure": "Open with something that broke or went wrong, stated flatly.",
     "question": "Open with one specific question a developer has asked themselves.",
     "contrarian": "Open by disagreeing with common advice about building agents.",

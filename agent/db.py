@@ -23,9 +23,20 @@ CREATE TABLE IF NOT EXISTS steps(
 CREATE TABLE IF NOT EXISTS llm_calls(
   id INTEGER PRIMARY KEY, at TEXT, purpose TEXT, model TEXT, tokens_in INTEGER, tokens_out INTEGER,
   seconds REAL, ok INTEGER, error TEXT);
+CREATE TABLE IF NOT EXISTS topics(
+  key TEXT PRIMARY KEY, name TEXT, title TEXT, facts TEXT, source TEXT, heat TEXT, why TEXT, score INTEGER, found_at TEXT);
+CREATE TABLE IF NOT EXISTS reviews(
+  id INTEGER PRIMARY KEY, video_id INTEGER, at TEXT, passed INTEGER, problems TEXT, seen TEXT);
+CREATE TABLE IF NOT EXISTS predictions(
+  video_id INTEGER PRIMARY KEY, at TEXT, low INTEGER, mid INTEGER, high INTEGER, why TEXT, doubt TEXT, factor REAL,
+  baseline INTEGER, actual INTEGER, judged_at TEXT);
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, value TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
+
+
+# Left out of the automation rate, because counting them would inflate it.
+NOT_COUNTED = ("measure views", "autopilot slot failed", "review video", "predict views")
 
 
 def now() -> str:
@@ -74,10 +85,27 @@ def step(name: str, actor: str = "agent", video_id: int | None = None, seconds: 
 
 
 def automation_rate() -> float | None:
-    # Hourly measuring is left out, because counting it would inflate the rate.
-    rows = query("SELECT actor, COUNT(*) n FROM steps WHERE step NOT IN ('measure views', 'autopilot slot failed') GROUP BY actor")
+    rows = query(f"SELECT actor, COUNT(*) n FROM steps WHERE step NOT IN ({','.join('?' * len(NOT_COUNTED))}) GROUP BY actor", *NOT_COUNTED)
     total = sum(r["n"] for r in rows)
     return None if not total else 100 * sum(r["n"] for r in rows if r["actor"] == "agent") / total
+
+
+def jobs(v: dict) -> dict[str, str]:
+    """Who did each of the 5 jobs of one video. Each job counts once, so retries cannot raise the rate."""
+    human = {s["step"] for s in query("SELECT step FROM steps WHERE video_id=? AND actor='human'", v["id"])}
+    checked = query("SELECT passed FROM reviews WHERE video_id=? ORDER BY id DESC LIMIT 1", v["id"])
+    own, approved = v["source"] == "agent", "approve video" in human
+    return {"choose topic": "agent" if own else "human",
+            "write script": "agent" if own and "change title" not in human else "human",
+            "make video": "human" if "record voice" in human else "agent",
+            "check result": "agent" if checked and checked[0]["passed"] else "human",
+            "decide to publish": "human" if approved else "agent"}
+
+
+def automation_per_video(only_agent: bool = False) -> float | None:
+    rows = [j for v in query("SELECT id, source FROM videos WHERE youtube_id IS NOT NULL") if v["source"] == "agent" or not only_agent
+            for j in jobs(v).values()]
+    return 100 * rows.count("agent") / len(rows) if rows else None
 
 
 def get_setting(key: str) -> str | None:

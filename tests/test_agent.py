@@ -304,7 +304,9 @@ def add_video(topic, hook, views=None, status="published"):
     return vid
 
 
-def test_strategy_explores_then_prefers_what_works():
+def test_strategy_explores_then_prefers_what_works(monkeypatch):
+    monkeypatch.setattr(config, "TOPICS", "projects")
+    monkeypatch.setitem(strategy.FACTS["topics"]["how-i-make-shorts"], "hook", None)
     first = strategy.choose()
     assert first["based_on_videos"] == 0
     for t in strategy.FACTS["topics"]:
@@ -338,13 +340,30 @@ def test_graph_revises_then_renders_and_waits(monkeypatch):
     assert db.query("SELECT status FROM videos")[0]["status"] == "ready"
 
 
-def test_graph_rejects_after_four_drafts(monkeypatch):
+def test_graph_rejects_after_the_last_draft(monkeypatch):
     monkeypatch.setattr(config, "FORMAT", "slides")
     bad, _ = seed()
     bad["scenes"] = bad["scenes"][:2]
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: copy.deepcopy(bad))
     out = graph.run()
-    assert out["drafts"] == 4 and "rejected" in out["outcome"]
+    assert out["drafts"] == config.MAX_DRAFTS and "rejected" in out["outcome"]
+
+
+@pytest.fixture(autouse=True)
+def reviewer_that_passes(monkeypatch, request):
+    """Most tests are not about the reviewer. Those that are ask for real_review."""
+    from agent import predict, review
+    if "real_review" in request.fixturenames:
+        return
+    monkeypatch.setattr(review, "video", lambda vid: {"passed": True, "technical": [], "content": [], "seen": {}})
+    monkeypatch.setattr(review, "latest", lambda vid: {"passed": 1})
+    monkeypatch.setattr(review, "trusted", lambda: True)
+    monkeypatch.setattr(predict, "before_publishing", lambda vid: None)
+
+
+@pytest.fixture
+def real_review():
+    pass
 
 
 def ready():
@@ -496,7 +515,7 @@ def test_everything_the_writer_may_use_exists_in_the_3d_set():
     (lambda s: s["shots"][8].update(say="Test score? 80% to 99%."), "not in the facts"),
     (lambda s: s["shots"][7]["gate"].update(top="$250 + $999"), "not in the facts"),
     (lambda s: s["shots"][2].update(camera="boss"), "customer speaks but"),
-    (lambda s: s["shots"][0]["agent"].update(mood="sleepy"), "valid mood"),
+    (lambda s: s["shots"][0]["agent"].update(mood="sleepy"), "needs a mood"),
     (lambda s: s["shots"][4].pop("slips"), "needs slips"),
     (lambda s: s["shots"][7].pop("gate"), "needs a gate"),
     (lambda s: s.update(sign=["ONE"]), "exactly 3 lines"),
@@ -541,3 +560,295 @@ def test_skit_soundtrack_matches_the_voices(monkeypatch):
     assert len(skit.soundtrack(speech, shots, timeline)) == len(speech)
     assert abs(timeline[-1]["end"] - len(speech) / voice.RATE) < .01
     assert all(a["end"] == b["start"] for a, b in zip(timeline, timeline[1:]))
+
+
+PAGE = ("<html><script>var x = 'hidden 999';</script><p>ToolX is a free command line agent for developers. "
+        "You start it with one command: npx toolx init in your project. Its makers report 40% fewer failed edits in "
+        "their own benchmark. It does not work on Windows yet.</p>" + "<p>More text about ToolX and how it works.</p>" * 20)
+
+
+def trend_world(monkeypatch, facts=None):
+    """Two headlines, one readable page, and a model that also returns bad picks and unsupported facts."""
+    from agent import trends
+    monkeypatch.setattr(trends, "stories", lambda: [
+        {"title": "ToolX: a free coding agent", "source": "https://toolx.dev/a", "read": "https://toolx.dev/a", "heat": "900 points", "rank": 900},
+        {"title": "Broken page", "source": "https://toolx.dev/b", "read": "https://toolx.dev/b", "heat": "50 points", "rank": 50}])
+    monkeypatch.setattr(trends, "repos", lambda: 1 / 0)
+    monkeypatch.setattr(trends, "shorts", lambda: ["5,000 views: coding agents"])
+
+    def fetch(url):
+        if url.endswith("/b"):
+            raise OSError("down")
+        return PAGE
+    monkeypatch.setattr(trends, "fetch", fetch)
+    facts = facts or [
+        {"fact": "ToolX is a free command line agent.", "quote": "ToolX is a free command line agent for developers"},
+        {"fact": "You start it with npx toolx init.", "quote": "You start it with one command: npx toolx init in your project"},
+        {"fact": "Its makers report 40% fewer failed edits.", "quote": "Its makers report 40% fewer failed edits in their own benchmark"},
+        {"fact": "It is 90% faster.", "quote": "Its makers report 40% fewer failed edits in their own benchmark"},
+        {"fact": "It won a prize.", "quote": "ToolX won the best developer tool prize this year"},
+        {"fact": "It hides a number.", "quote": "var x = 'hidden 999' in the script of the page"}]
+
+    def ask(purpose, prompt, schema, temperature=0.8):
+        if purpose == "pick trends":
+            return {"picks": [
+                {"id": 1, "name": "Broken page", "angle": "a", "why": "w", "score": 10},
+                {"id": 0, "name": "Other Tool", "angle": "a", "why": "w", "score": 9},
+                {"id": 77, "name": "ToolX", "angle": "a", "why": "w", "score": 9},
+                {"id": 0, "name": "ToolX", "angle": "Try a free coding agent", "why": "free and new", "score": 8}]}
+        return {"facts": facts}
+    monkeypatch.setattr(llm, "ask_json", ask)
+    return trends
+
+
+def test_trend_facts_need_a_real_quote_and_the_same_numbers(monkeypatch):
+    trends = trend_world(monkeypatch)
+    assert trends.find() == 1
+    t = strategy.topic(trends.next_topic())
+    assert t["name"] == "ToolX" and t["source"] == "https://toolx.dev/a" and t["kind"] == "trend"
+    assert len(t["facts"]) == 3 and "90" not in strategy.fact_text(t["key"]) and "prize" not in str(t["facts"])
+
+
+def test_topic_without_enough_facts_is_not_used(monkeypatch):
+    trends = trend_world(monkeypatch, [{"fact": "It won.", "quote": "nobody wrote this sentence anywhere"}])
+    with pytest.raises(RuntimeError, match="No trending topic"):
+        trends.next_topic()
+
+
+def test_first_topic_is_the_how_to_and_then_trends(monkeypatch):
+    trend_world(monkeypatch)
+    plan = strategy.choose()
+    assert (plan["topic"], plan["hook_style"]) == ("how-i-make-shorts", "howto")
+    db.insert("videos", topic="how-i-make-shorts", status="ready", title="x")
+    first = strategy.choose()["topic"]
+    assert first.startswith("trend-toolx")
+    db.insert("videos", topic=first, status="rejected", title="y")
+    with pytest.raises(RuntimeError, match="No trending topic"):
+        strategy.choose()  # the same tool is not used twice
+
+
+@pytest.mark.parametrize("url", ["http://a.com/x", "https://127.0.0.1/x", "https://localhost/x", "https://10.0.0.1/", "file:///etc/passwd", "https://nas.local/"])
+def test_only_public_pages_are_read(url):
+    from agent import trends
+    with pytest.raises(ValueError):
+        trends.fetch(url)
+
+
+def test_trend_script_names_the_tool_and_claims_no_experience(monkeypatch):
+    from agent import skit
+    trends = trend_world(monkeypatch)
+    key = trends.next_topic()
+    s, _ = load_skit()
+    s = {**copy.deepcopy(s), "title": "How ToolX fixes your code", "description": "A free tool."}
+    for shot in s["shots"]:
+        for k in ("slips", "gate"):
+            shot.pop(k, None)
+    found = " ".join(skit.problems(s, key))
+    assert "ToolX must be said or shown" in found and "something striking" in found and "title must name" not in found
+    s["shots"][0].update(who="narrator", say="I tested ToolX today!", alarm=True)
+    found = " ".join(skit.problems(s, key))
+    assert "own experience" in found and "striking" not in found and "must be said" not in found
+
+
+def test_source_is_in_the_description(monkeypatch):
+    trends = trend_world(monkeypatch)
+    vid = ready()
+    db.update("videos", vid, topic=trends.next_topic())
+    sent = []
+    monkeypatch.setattr("agent.youtube.upload", lambda *a: sent.append(a) or {"id": "abc", "privacy": "public"})
+    publish.publish(vid)
+    assert "Source: https://toolx.dev/a" in sent[0][2]
+    assert "[ToolX](https://toolx.dev/a)" in report.results_md()
+
+
+@pytest.mark.parametrize("i", range(len(SKITS)))
+def test_drafts_without_expressions_are_filled_in(i):
+    """The first real run failed because Gemini left out robots while only the narrator spoke."""
+    from agent import skit
+    s, topic = load_skit(i)
+    for shot in s["shots"]:
+        if shot["who"] == "narrator":
+            for c in skit.CAST:
+                shot.pop(c, None)
+        elif shot.get("agent"):
+            shot["agent"] = {"mood": "excited"}
+    assert any("needs a mood" in p for p in skit.problems(copy.deepcopy(s), topic))
+    assert skit.problems(skit.tidy(s), topic) == []
+
+
+def test_tidy_leaves_finished_skits_alone():
+    from agent import skit
+    for i in range(len(SKITS)):
+        s, _ = load_skit(i)
+        seen = lambda k: [{x: y for x, y in shot.items() if x not in skit.CAST or x in skit.CAMERAS[shot["camera"]]} for shot in k["shots"]]
+        assert seen(skit.tidy(copy.deepcopy(s))) == seen(s)
+
+
+def test_tidy_puts_the_speaker_and_the_props_in_view():
+    from agent import skit
+    s = {"shots": [{"who": "narrator", "say": "Hi", "camera": "tight"}, {"who": "boss", "say": "Hi", "camera": "customer"},
+                   {"who": "narrator", "say": "Hi", "camera": "boss", "gate": {"top": "a", "text": "b"}},
+                   {"who": "agent", "say": "Hi", "camera": "gate"}]}
+    out = skit.tidy(s, "trend")["shots"]
+    assert [x["camera"] for x in out] == ["tight", "boss", "gate", "sign"] and out[0]["alarm"]
+
+
+@pytest.mark.parametrize("accuracy,outcome", [(8, "waiting for approval"), (6, "rejected after 6 drafts")])
+def test_best_correct_draft_is_used_when_the_critic_stays_unhappy(monkeypatch, accuracy, outcome):
+    from agent import skit
+    good, topic = load_skit()
+
+    def ask(purpose, prompt, schema, temperature=0.8):
+        if purpose == "skit":
+            return copy.deepcopy(good)
+        return {"hook": 5, "clarity": 7, "usefulness": 6, "accuracy": accuracy, "originality": 6, "problems": ["weak hook"]}
+    monkeypatch.setattr(llm, "ask_json", ask)
+    monkeypatch.setattr(strategy, "choose", lambda: {"topic": topic, "hook_style": "failure"})
+    monkeypatch.setattr(skit, "make", lambda s, p: 30.0)
+    monkeypatch.setattr(render, "verify", lambda p, n: [])
+    monkeypatch.setattr(config, "AUTO_PUBLISH", False)
+    assert graph.run()["outcome"] == outcome
+
+
+GOOD_SEEN = {"about": "x", "hook": 8, "easy_to_follow": 8, "problems": []}
+
+
+@pytest.fixture(scope="session")
+def clip(tmp_path_factory):
+    """A real 9 second file with moving pictures and sound."""
+    from agent import review
+    out = tmp_path_factory.mktemp("clip") / "clip.mp4"
+    review.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=9", "-f", "lavfi", "-i", "sine=f=300:d=9", "-c:v", "libx264",
+                  "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))
+    return out
+
+
+def finished(clip, status="ready", source="agent"):
+    s, topic = load_skit()
+    return db.insert("videos", title=s["title"], topic=topic, hook_style="failure", script=s, path=str(clip), duration=9.0,
+                     status=status, source=source)
+
+
+def test_trial_catches_every_broken_copy(real_review, monkeypatch, clip):
+    """The files are really broken and really measured. Only Gemini's eyes and ears are faked."""
+    from agent import review
+    s, _ = load_skit()
+    watched = []
+
+    def watch(path):
+        watched.append(path.stem)
+        return {**GOOD_SEEN, "transcript": "zorp blip" if path.stem == "backwards" else review.spoken(s)}
+    monkeypatch.setattr(review, "watch", watch)
+    monkeypatch.setattr(llm, "ask_json", lambda p, prompt, *a: {"unsupported": ["It won the Nobel Prize"] if "Nobel" in prompt else []})
+    assert not review.trusted()
+    assert review.trial(finished(clip)) and review.trusted()
+    assert watched == ["clip", "backwards", "clip"]  # silence and black are found without Gemini
+    assert "5 of 5 judged correctly" in report.results_md()
+    monkeypatch.setattr(llm, "ask_json", lambda *a: {"unsupported": []})
+    assert not review.trial(1) and not review.trusted()  # it missed the false claim, so it loses its trust
+
+
+def test_agent_cannot_publish_without_a_passed_review_and_trial(real_review, monkeypatch, clip):
+    from agent import review
+    monkeypatch.setattr("agent.youtube.upload", lambda *a: {"id": "abc", "privacy": "public"})
+    monkeypatch.setattr(llm, "ask_json", lambda *a: 1 / 0)  # no prediction, which must not matter
+    vid = finished(clip)
+    with pytest.raises(RuntimeError, match="has not passed"):
+        publish.publish(vid)
+    db.insert("reviews", video_id=vid, at=db.now(), passed=1, problems=[], seen={})
+    with pytest.raises(RuntimeError, match="trial"):
+        publish.publish(vid)
+    db.set_setting("reviewer trial", '{"ok": true}')
+    assert "abc" in publish.publish(vid)
+    assert set(db.jobs(db.query("SELECT * FROM videos")[0]).values()) == {"agent"}
+
+
+@pytest.mark.parametrize("auto,trusted,reviews,outcome,made", [
+    (True, True, ["pass"], "published", 1), (True, False, ["pass"], "waiting for approval", 1),
+    (False, True, ["pass"], "waiting for approval", 1), (True, True, ["content", "pass"], "published", 2),
+    (True, True, ["content", "content"], "waiting for approval", 2), (True, True, ["technical"], "waiting for approval", 1),
+    (True, True, ["crash"], "waiting for approval", 1)])
+def test_review_decides_what_happens_next(monkeypatch, auto, trusted, reviews, outcome, made):
+    from agent import review, skit
+    good, topic = load_skit()
+    prompts, left = [], list(reviews)
+
+    def ask(purpose, prompt, schema, temperature=0.8):
+        if purpose == "skit":
+            prompts.append(prompt)
+            return copy.deepcopy(good)
+        return {**dict.fromkeys(create.SCORES, 9), "problems": []}
+
+    def look(vid):
+        r = left.pop(0)
+        if r == "crash":
+            raise OSError
+        return {"passed": r == "pass", "technical": ["dark"] * (r == "technical"), "content": ["sign is hidden"] * (r == "content"), "seen": {}}
+    monkeypatch.setattr(llm, "ask_json", ask)
+    monkeypatch.setattr(review, "video", look)
+    monkeypatch.setattr(review, "trusted", lambda: trusted)
+    monkeypatch.setattr(strategy, "choose", lambda: {"topic": topic, "hook_style": "failure"})
+    monkeypatch.setattr(skit, "make", lambda s, p: 30.0)
+    monkeypatch.setattr(render, "verify", lambda p, n: [])
+    monkeypatch.setattr(create, "too_similar", lambda t: [])
+    monkeypatch.setattr(config, "AUTO_PUBLISH", auto)
+    monkeypatch.setattr(publish, "publish", lambda vid: "published")
+    assert graph.run()["outcome"] == outcome
+    assert len(db.query("SELECT id FROM videos")) == made and ("sign is hidden" in prompts[-1]) == (made == 2)
+
+
+def test_autopilot_never_sends_a_starter_video(monkeypatch):
+    from agent import __main__ as cli
+    monkeypatch.setattr(config, "AUTO_PUBLISH", True)
+    monkeypatch.setattr(config, "PUBLISH_TIMES", [datetime.now().strftime("%H:%M")])
+    db.set_setting("channel_id", "c")
+    db.insert("videos", title="starter", source="starter", status="ready")
+    db.insert("videos", title="unreviewed", source="agent", status="ready")
+    ok = db.insert("videos", title="passed", source="agent", status="ready")
+    db.insert("reviews", video_id=1, at=db.now(), passed=1)
+    db.insert("reviews", video_id=ok, at=db.now(), passed=1)
+    sent = []
+    monkeypatch.setattr(publish, "publish", lambda vid: sent.append(vid))
+    monkeypatch.setattr(publish, "measure", lambda: 0)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        cli.autopilot()
+    assert sent == [ok]
+
+
+def test_prediction_is_stored_first_never_changed_and_then_judged(real_review, monkeypatch):
+    from agent import predict
+    guess = {"low": 100, "expected": 200, "high": 400, "why": "small channel", "biggest_doubt": "the topic may take off"}
+    monkeypatch.setattr(llm, "ask_json", lambda *a: dict(guess))
+    vid = ready()
+    assert predict.before_publishing(vid)["mid"] == 200
+    guess["expected"] = 9999
+    assert predict.before_publishing(vid) is None  # a second try cannot replace it
+    t = datetime.now(timezone.utc) - timedelta(hours=30)
+    db.update("videos", vid, published_at=t.isoformat(), youtube_id="a", status="published", hook_style="failure")
+    db.insert("metrics", video_id=vid, taken_at=(t + timedelta(hours=20)).isoformat(), views=1000)
+    assert predict.judge() == 0  # not 24 hours old at the last measurement
+    db.insert("metrics", video_id=vid, taken_at=(t + timedelta(hours=28)).isoformat(), views=1800)
+    assert predict.judge() == 1
+    p = db.query("SELECT * FROM predictions")[0]
+    assert (p["actual"], p["mid"]) == (1400, 200)
+    past = predict.history()
+    assert predict.correction(past) > 1 and predict.surprise("hook_style", "failure", past) > 0
+    assert predict.surprise("hook_style", "question", past) == 0
+    guess["expected"] = 200
+    second = predict.before_publishing(ready())
+    assert second["mid"] > 200  # the first miss corrects the next prediction
+    assert "Inside the predicted range: 0 of 1" in report.results_md()
+
+
+def test_per_video_automation_ignores_retries_and_keeps_human_work():
+    a = db.insert("videos", title="mine", source="starter", youtube_id="1", published_at=db.now())
+    db.step("approve video", "human", a)
+    assert db.automation_per_video() == 20
+    b = db.insert("videos", title="agent", source="agent", youtube_id="2", published_at=db.now())
+    db.insert("reviews", video_id=b, at=db.now(), passed=1)
+    for _ in range(50):
+        db.step("write script", "agent", b)
+    assert db.automation_per_video() == 60 and db.automation_per_video(True) == 100
+    db.step("approve video", "human", b)
+    assert db.automation_per_video(True) == 80
