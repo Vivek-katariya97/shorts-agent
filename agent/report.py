@@ -50,13 +50,16 @@ def research_md() -> str:
     if rows:
         p = json.loads(rows[0]["playbook"])
         out += ["", "## What the first three videos had in common", "",
-                table(["Feature", "Videos", "Channels", "Median views with", "Median views without", "Solid"],
+                table(["Feature", "Videos", "Channels", "Median views with", "Median views without", "Verdict"],
                       [[s["feature"], s["videos"], s.get("channels"), s["median_views_with"], s["median_views_without"],
-                        "yes" if s.get("solid") else "no"]
+                        learn.verdict(s)]
                        for s in json.loads(rows[0]["stats"])]),
-                "", "Solid means that at least 5 channels used it and the result keeps its direction when any single channel is "
-                "left out. Only solid findings reach the playbook. These are correlations in a small sample, not proof of cause.", "", "## Playbook the agent uses", ""]
+                "", "**Weak evidence:** fewer than 5 channels used it, or the result changes direction when one channel is left out. "
+                f"**Too small to use:** one median is less than {learn.CLEAR_RATIO} times the other. Code writes the rules from this "
+                "table, so a rule cannot point the wrong way. These are correlations in a small sample, not proof of cause.", "", "## Playbook the agent uses", ""]
         for k in ("patterns", "title_rules", "avoid"):
+            if not p[k]:
+                continue
             out += [f"**{k.replace('_', ' ').capitalize()}**", *[f"- {x}" for x in p[k]], ""]
     return "\n".join(out)
 
@@ -103,13 +106,23 @@ def cost_md() -> str:
 
 def run() -> None:
     config.REPORTS.mkdir(parents=True, exist_ok=True)
+    locked = []
     for name, text in (("research.md", research_md()), ("results.md", results_md()), ("cost.md", cost_md())):
-        (config.REPORTS / name).write_text(text + "\n", encoding="utf-8")
-        print(f"  {config.REPORTS / name}")
+        try:
+            (config.REPORTS / name).write_text(text + "\n", encoding="utf-8")
+            print(f"  {config.REPORTS / name}")
+        except PermissionError:
+            locked.append(name)
     rows = db.query("SELECT v.title, v.youtube_id, m.taken_at, m.views, m.likes, m.comments FROM metrics m "
                     "JOIN videos v ON v.id=m.video_id ORDER BY m.id")
-    with open(config.REPORTS / "metrics.csv", "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
-        w.writerow(["title", "youtube_id", "taken_at", "views", "likes", "comments"])
-        w.writerows(r.values() for r in rows)
-    print(f"  {config.REPORTS / 'metrics.csv'}")
+    try:
+        with open(config.REPORTS / "metrics.csv", "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["title", "youtube_id", "taken_at", "views", "likes", "comments"])
+            w.writerows(r.values() for r in rows)
+        print(f"  {config.REPORTS / 'metrics.csv'}")
+    except PermissionError:
+        locked.append("metrics.csv")
+    if locked:
+        raise RuntimeError(f"Not updated, because another program such as Excel has it open: {', '.join(locked)}. "
+                           "Close the file and run report again.")

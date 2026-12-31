@@ -79,8 +79,8 @@ def problems(skit: dict, topic: str) -> list[str]:
     if not 8 <= len(shots) <= 13:
         out.append(f"Use 8 to 13 shots, not {len(shots)}.")
     total = sum(len(s["say"].split()) for s in shots)
-    if not 45 <= total <= 90:
-        out.append(f"All lines together must be 45 to 90 words, not {total}.")
+    if not 45 <= total <= 100:
+        out.append(f"All lines together must be 45 to 100 words, not {total}.")
     if shots and len(shots[0]["say"].split()) > 9:
         out.append("The first line must be 9 words or fewer.")
     if len(skit["title"]) > 60:
@@ -122,7 +122,8 @@ def write(plan: dict, issues: list[str] | None = None, previous: dict | None = N
     example = json.loads((config.ROOT / "skits" / "01-loophole.json").read_text(encoding="utf-8"))
     for k in ("topic", "hook_style"):
         example.pop(k)
-    prompt = f"""Write a funny 25 second 3D robot scene for YouTube Shorts. The viewers build AI agents.
+    seconds = (learn.latest() or {}).get("target_seconds", 30)
+    prompt = f"""Write a funny {seconds} second 3D robot scene for YouTube Shorts. The viewers build AI agents.
 
 Topic: {topic['title']}
 Facts. Results and numbers may come only from here:
@@ -138,7 +139,7 @@ Rules:
 - Tell one story: a shocking first line, a rule or a goal, the agent doing something silly, the moment it goes wrong, the
   real fix, then a last joke between agent and boss that leads back to the first line.
 - Show the mistake being made. Do not explain it in a lecture. The narrator speaks in at most 4 shots.
-- Spoken lines are short and natural, 50 to 80 words in total over 9 to 12 shots. Write numbers as digits.
+- Spoken lines are short and natural, about {round(seconds * 2.4)} words in total over 9 to 12 shots. Write numbers as digits.
 - A developer must learn one exact, correct fix.
 - The dialogue is acted, but every result must match the facts. The description may say "True story" only if the facts
   describe something that happened to Vivek.

@@ -1,7 +1,7 @@
 import json
 import time
 
-from . import config, db, youtube
+from . import config, create, db, strategy, youtube
 
 FOOTER = "\n\nMade with an AI agent I built."
 
@@ -9,6 +9,25 @@ FOOTER = "\n\nMade with an AI agent I built."
 def published_today() -> int:
     return db.query("SELECT COUNT(*) n FROM videos WHERE status IN ('published','uploaded') "
                     "AND date(published_at,'localtime')=date('now','localtime')")[0]["n"]
+
+
+def retitle(video_id: int, title: str) -> None:
+    """Change the title of a video that is not published yet. Logged as human work."""
+    title = title.strip()
+    rows = db.query("SELECT * FROM videos WHERE id=?", video_id)
+    if not rows:
+        raise RuntimeError(f"There is no video {video_id}.")
+    v = rows[0]
+    if v["status"] != "ready":
+        raise RuntimeError(f"Video {video_id} is '{v['status']}'. Only a video that is 'ready' can be renamed here.")
+    if not 0 < len(title) <= 100:
+        raise RuntimeError("A YouTube title needs 1 to 100 characters.")
+    extra = create.numbers(title) - create.numbers(" ".join(strategy.FACTS["topics"][v["topic"]]["facts"]).replace(".000", "000")) - create.numbers(v["title"])
+    if extra:
+        raise RuntimeError(f"These numbers are not in the facts: {sorted(extra)}.")
+    db.update("videos", video_id, title=title, script={**json.loads(v["script"]), "title": title})
+    db.step("change title", "human", video_id, detail=f"was: {v['title']}")
+    print(f"  video {video_id} is now: {title}")
 
 
 def publish(video_id: int, actor: str = "agent") -> str:

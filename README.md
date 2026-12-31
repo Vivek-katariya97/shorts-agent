@@ -1,4 +1,3 @@
-﻿
 # Shorts Agent
 
 [![CI](https://github.com/Vivek-katariya97/shorts-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Vivek-katariya97/shorts-agent/actions/workflows/ci.yml)
@@ -11,8 +10,9 @@
 
 An agent that runs a YouTube Shorts channel for people who build AI agents. It studies recently launched channels, writes 3D robot stories about real AI bugs, checks every number in code, makes the video, publishes it, and uses the view counts to choose what to make next. It runs on a normal PC with free tiers and open source software only.
 
-**Watch it live: [Agent Debug Log](https://www.youtube.com/channel/UCL5VNWslpNSl-6mFnoWaHTg)** · First Short: [My AI agent found a loophole](https://youtube.com/shorts/Aq7DD6Yr6h0)
+**Research:** [the channels studied and what worked for them](docs/research.md)
 
+**Watch it live: [Agent Debug Log](https://www.youtube.com/channel/UCL5VNWslpNSl-6mFnoWaHTg)** · First Short: [My AI agent found a loophole](https://youtube.com/shorts/Aq7DD6Yr6h0)
 
 ## How it works
 
@@ -45,7 +45,7 @@ flowchart LR
 
 - **Numbers are checked by code, not by a prompt.** Every number in a script must exist in [`facts.json`](knowledge/facts.json). A draft with an invented number is sent back.
 - **Doubtful channels do not count.** Channels with almost no likes, or with far more subscribers than their age explains, are listed separately and kept out of the playbook.
-- **One viral channel cannot write the playbook.** A finding is used only if it holds when any single channel is left out.
+- **One viral channel cannot write the playbook.** A finding is used only if it holds when any single channel is left out and the difference is large. Code writes these rules from the numbers. Gemini only describes the top titles.
 - **Reports come from the database.** Views, automation rate, token counts and cost are never typed by hand.
 - **The automation rate is honest.** Scripts written by a person and manual approvals count as human steps. Hourly view checks are left out, because they would inflate it.
 - **It asks before publishing.** `AUTO_PUBLISH=true` turns on full autonomy.
@@ -66,7 +66,9 @@ copy .env.example .env
 | `python -m agent check` | Tests the keys and the voice |
 | `python -m agent auth` | Signs in to YouTube |
 | `python -m agent research` | Finds channels and writes the playbook |
+| `python -m agent playbook` | Rebuilds the playbook from saved research, without new searches |
 | `python -m agent run` | Makes one new video from start to finish |
+| `python -m agent title 1 "New title"` | Changes a title before publishing |
 | `python -m agent publish 1` | Uploads video 1 after you have watched it |
 | `python -m agent autopilot` | Publishes on a schedule and records views every hour |
 | `python -m agent report` | Writes the research, results and cost reports |

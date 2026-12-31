@@ -91,6 +91,7 @@ def main() -> None:
                        ("research", "find channels and learn from them"), ("starters", "render the starter videos"),
                        ("skits", "render the 3D skits"),
                        ("run", "make one video from start to finish"), ("autopilot", "publish on schedule by itself"),
+                       ("playbook", "rebuild the playbook from saved research, without new searches"),
                        ("measure", "record current views"), ("report", "write the submission documents"),
                        ("list", "show all videos")):
         s.add_parser(name, help=text)
@@ -99,6 +100,9 @@ def main() -> None:
     own.add_argument("id", type=int)
     own.add_argument("file")
     s.add_parser("script", help="print the lines of one video, to read aloud").add_argument("id", type=int)
+    new = s.add_parser("title", help="change a title before publishing")
+    new.add_argument("id", type=int)
+    new.add_argument("text")
     a = p.parse_args()
     if a.cmd == "check":
         check()
@@ -129,7 +133,8 @@ def main() -> None:
         done = {v["title"] for v in db.query("SELECT title FROM videos WHERE status IN ('ready','published','uploaded')")}
         import json
         for f in sorted((config.ROOT / {"starters": "seeds"}.get(a.cmd, a.cmd)).glob("*.json")):
-            if json.loads(f.read_text(encoding="utf-8"))["title"] not in done:
+            renamed = db.query("SELECT id FROM videos WHERE status IN ('ready','published','uploaded') AND decision LIKE ?", f"%{f.name}%")
+            if json.loads(f.read_text(encoding="utf-8"))["title"] not in done and not renamed:
                 (graph.make_seed if a.cmd == "starters" else graph.make_skit)(f)
     elif a.cmd == "run":
         from . import graph
@@ -146,7 +151,16 @@ def main() -> None:
     elif a.cmd == "script":
         import json
         for v in db.query("SELECT script FROM videos WHERE id=?", a.id):
-            print("\n".join(x["say"] for x in json.loads(v["script"])["scenes"]))
+            script = json.loads(v["script"])
+            print("\n".join(x["say"] for x in script.get("scenes") or script["shots"]))
+    elif a.cmd == "title":
+        from . import publish
+        publish.retitle(a.id, a.text)
+    elif a.cmd == "playbook":
+        from . import learn
+        playbook = learn.run(log=False)
+        for k in ("patterns", "title_rules", "avoid"):
+            print("\n".join(f"  {k}: {x}" for x in playbook[k]) or f"  {k}: none")
     elif a.cmd == "measure":
         from . import publish
         print(f"{publish.measure()} videos measured")

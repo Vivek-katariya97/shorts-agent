@@ -61,7 +61,7 @@ def fake_llm(purpose, prompt, schema, temperature=0.8):
         ids = [x[2:].split(" | ")[0] for x in prompt.splitlines() if x.startswith("- ")]
         return {"ratings": [{"channel_id": i, "relevance": 9, "reason": "agents"} for i in ids]}
     if purpose == "playbook":
-        return {"patterns": ["p"], "avoid": ["a"], "title_rules": ["t"], "target_seconds": 90}
+        return {"observations": ["They promise a finished project"]}
     raise AssertionError(purpose)
 
 
@@ -101,7 +101,7 @@ def test_research_uses_the_first_three_videos_and_filters(monkeypatch):
     rows = db.query("SELECT * FROM accounts WHERE qualified=1")
     assert {r["channel_id"] for r in rows} == {f"good{i}" for i in range(22)}
     assert [v["id"] for v in json.loads(rows[0]["first3"])] == [f"{rows[0]['channel_id']}-{i}" for i in range(3)]
-    assert learn.run()["target_seconds"] == 45
+    assert learn.run()["target_seconds"] == 30
     assert "22 accounts qualified" in report.research_md()
 
 
@@ -202,7 +202,54 @@ def test_playbook_gets_no_finding_that_rests_on_one_channel():
     videos += [v(f"e{i}", "Plain", 100, 20) for i in range(9)]
     stats = learn.feature_table(videos)
     assert sum(r["solid"] for r in stats if r["feature"] in learn.LENGTHS) >= 2
-    assert [r["feature"] for r in learn.for_the_writer(stats) if r["feature"] in learn.LENGTHS] == ["31 to 60 seconds"]
+    assert "Videos of 30 seconds or less" in learn.rules(stats)["avoid"][0] and learn.rules(stats)["target_seconds"] == 35
+
+
+@pytest.mark.parametrize("w,wo,expected", [(2337, 1000, "do this"), (1000, 2337, "avoid"), (2337, 1652, "too small to use")])
+def test_code_decides_the_direction_of_a_finding(w, wo, expected):
+    for name in learn.FEATURES:
+        row = {"feature": name, "videos": 9, "channels": 6, "median_views_with": w, "median_views_without": wo, "solid": True}
+        assert learn.verdict(row) == expected and learn.verdict({**row, "solid": False}) == "weak evidence"
+        r = learn.rules([row])
+        assert (len(r["patterns"]), len(r["avoid"])) == {"do this": (1, 0), "avoid": (0, 1)}.get(expected, (0, 0))
+
+
+def test_playbook_works_without_gemini_and_drops_claims_about_numbers(quick, monkeypatch):
+    for i in range(6):
+        db.insert("accounts", **account(i), qualified=1, note="")
+    monkeypatch.setattr(llm, "ask_json", lambda *a: {"observations": ["Videos over 60 seconds do worse", "They promise a finished project"]})
+    assert learn.run(log=False)["patterns"] == ["Seen in the top titles, not measured: They promise a finished project"]
+    assert db.query("SELECT * FROM steps") == []
+
+    def busy(*a):
+        raise llm.LLMError("busy")
+    monkeypatch.setattr(llm, "ask_json", busy)
+    assert learn.run()["patterns"] == []
+
+
+def test_title_can_change_only_before_publishing():
+    vid = ready()
+    db.update("videos", vid, topic="doc-extraction")
+    publish.retitle(vid, "How my AI read 31,000 as 31 and passed every check")
+    v = db.query("SELECT * FROM videos WHERE id=?", vid)[0]
+    assert v["title"] == json.loads(v["script"])["title"] == "How my AI read 31,000 as 31 and passed every check"
+    with pytest.raises(RuntimeError, match="not in the facts"):
+        publish.retitle(vid, "How 987654 agents broke")
+    db.update("videos", vid, status="published")
+    with pytest.raises(RuntimeError, match="Only a video"):
+        publish.retitle(vid, "Too late")
+
+
+def test_report_explains_a_file_that_is_open(monkeypatch):
+    real = open
+
+    def locked(path, *a, **k):
+        if str(path).endswith("metrics.csv"):
+            raise PermissionError
+        return real(path, *a, **k)
+    monkeypatch.setattr("builtins.open", locked)
+    with pytest.raises(RuntimeError, match="metrics.csv. Close the file"):
+        report.run()
 
 
 def test_research_keeps_going_when_searches_run_out(quick, monkeypatch):
